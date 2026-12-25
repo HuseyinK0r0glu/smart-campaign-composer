@@ -17,6 +17,7 @@ const leaseTime = 30 * time.Second
 // Message is a claimed queue entry.
 type Message struct {
 	ID        uuid.UUID
+	Campaign  uuid.UUID
 	Lease     uuid.UUID
 	Channel   string
 	Recipient string
@@ -45,7 +46,7 @@ func (q Queue) Claim(ctx context.Context, channel string, n int) ([]Message, err
 		SET ambiguous = m.ambiguous OR m.status = 'sending', status = 'sending', lease = $3,
 		    due_at = clock_timestamp() + $4::interval, updated_at = now()
 		FROM due WHERE m.id = due.id
-		RETURNING m.id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous`,
+		RETURNING m.id, m.campaign_id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous`,
 		channel, n, uuid.New(), leaseTime)
 	if err != nil {
 		return nil, err

@@ -251,7 +251,7 @@ func mockContent(brief string) mockDraft {
 	deal, dealMail := "", "Göz atmak istersen seni bekliyoruz."
 	if offer != "" {
 		subject += ": " + offer
-		deal = " Sana özel " + offer + " seni bekliyor."
+		deal = " Sana özel " + offer + " tanımladık."
 		dealMail = "Alışverişini tamamlaman için sana özel " + offer + " tanımladık. Dilediğin zaman kaldığın yerden devam edebilirsin."
 	}
 	greet := "Merhaba {{first_name}}"

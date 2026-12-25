@@ -45,7 +45,7 @@ func NewProvider(url string) Provider {
 // Send makes one attempt. The message id is the idempotency key: it is the same
 // for every attempt, so the provider delivers at most once however often we ask.
 func (p Provider) Send(ctx context.Context, m Message) result {
-	body, err := json.Marshal(map[string]string{"to": m.Recipient, "subject": m.Subject, "body": m.Body})
+	body, err := json.Marshal(map[string]string{"campaign": m.Campaign.String(), "to": m.Recipient, "subject": m.Subject, "body": m.Body})
 	if err != nil {
 		return result{outcome: outcomeRejected, detail: err.Error()}
 	}

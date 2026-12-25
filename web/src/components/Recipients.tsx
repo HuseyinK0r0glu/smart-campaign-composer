@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Message } from '../api'
-import { channelName } from '../text'
-import { STATUS } from './Delivery'
+import { channelName, messageStatuses } from '../text'
 
 const PAGE = 50
-const filters = STATUS.filter((s) => s.key !== 'retrying')
-const label = (m: Message) => (m.status === 'queued' && m.attempts > 0 ? 'Tekrar denenecek' : STATUS.find((s) => s.key === m.status)!.label)
+const filters = messageStatuses.filter((s) => s.key !== 'retrying')
+const label = (m: Message) => (m.status === 'queued' && m.attempts > 0 ? 'Tekrar denenecek' : messageStatuses.find((s) => s.key === m.status)!.label)
 
 export function Recipients({ id, active }: { id: string; active: boolean }) {
   const [status, setStatus] = useState('')

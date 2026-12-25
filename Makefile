@@ -1,6 +1,6 @@
 COMPOSE_TEST = docker compose -f compose.test.yaml
 
-.PHONY: up down reset logs test test-backend test-web eval e2e
+.PHONY: up down reset logs test test-backend test-web eval
 
 up: ## Uygulamayı başlat: http://localhost:8088
 	docker compose up --build

@@ -1,19 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Campaign, Channel, MessageStatus, Progress } from '../api'
-import { channelName, num } from '../text'
+import { messageStatuses, channelName, num } from '../text'
 import { DotField } from './DotField'
 import { RateChart } from './RateChart'
 import { Recipients } from './Recipients'
 
-export const STATUS: { key: MessageStatus; label: string }[] = [
-  { key: 'sent', label: 'Gönderildi' },
-  { key: 'sending', label: 'Gönderiliyor' },
-  { key: 'retrying', label: 'Tekrar denenecek' },
-  { key: 'queued', label: 'Sırada' },
-  { key: 'skipped', label: 'İzin geri çekildi' },
-  { key: 'failed', label: 'Gönderilemedi' },
-  { key: 'unknown', label: 'Belirsiz' },
-]
 const ALWAYS: MessageStatus[] = ['sent', 'queued']
 
 const problemText = {
@@ -68,19 +59,19 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
           <ul className="problems">{problems.map((k) => <li key={k}><strong>{num(p.problems[k]!)}</strong> {problemText[k]}</li>)}</ul>
         )}
       </div>
-      <Recipients id={campaign.id} active={p.status === 'sending'} />
       <details className="sent-content">
         <summary>Onaylanan içerik</summary>
         {channels.includes('sms') && <><h3>SMS</h3><p>{campaign.content.sms_body}</p></>}
         {channels.includes('email') && <><h3>E-posta</h3><p><strong>{campaign.content.email_subject}</strong></p><p>{campaign.content.email_body}</p></>}
       </details>
+      <Recipients id={campaign.id} active={p.status === 'sending'} />
     </div>
   )
 }
 
 function ChannelProgress({ channel, p }: { channel: Channel; p: Progress }) {
   const counts = p.counts[channel] ?? {}
-  const shown = STATUS.filter((s) => counts[s.key] || ALWAYS.includes(s.key))
+  const shown = messageStatuses.filter((s) => counts[s.key] || ALWAYS.includes(s.key))
   return (
     <section aria-label={channelName[channel]}>
       <h3>{channelName[channel]}</h3>

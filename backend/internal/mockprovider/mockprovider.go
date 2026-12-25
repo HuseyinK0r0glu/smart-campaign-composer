@@ -33,7 +33,7 @@ type Stats struct {
 	Requests   int            `json:"requests"`
 	Accepted   int            `json:"accepted"`   // distinct messages accepted
 	Replayed   int            `json:"replayed"`   // repeated idempotency keys, answered but not delivered again
-	Duplicates int            `json:"duplicates"` // same recipient and text accepted twice
+	Duplicates int            `json:"duplicates"` // same recipient and text accepted twice within a campaign
 	PeakRate   map[string]int `json:"peak_rate"`  // most requests seen in any one second, by channel
 	TooEarly   int            `json:"too_early"`  // requests that ignored a Retry-After given to the same message
 }
@@ -43,7 +43,7 @@ type Provider struct {
 
 	mu        sync.Mutex
 	accepted  map[string]string    // idempotency key -> provider id
-	delivered map[string]bool      // channel, recipient and text
+	delivered map[string]bool      // channel, recipient, campaign and text
 	notBefore map[string]time.Time // idempotency key -> when a retry is allowed
 	recent    map[string][]time.Time
 	throttled map[string]time.Time // channel -> end of the 429 period
@@ -79,7 +79,7 @@ func (p *Provider) Handler() http.Handler {
 
 func (p *Provider) send(w http.ResponseWriter, r *http.Request) {
 	channel, key := r.PathValue("channel"), r.Header.Get("Idempotency-Key")
-	var msg struct{ To, Subject, Body string }
+	var msg struct{ Campaign, To, Subject, Body string }
 	if channel != "sms" && channel != "email" || key == "" ||
 		json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&msg) != nil || msg.To == "" || msg.Body == "" {
 		reply(w, 400, map[string]string{"error": "channel, Idempotency-Key, to and body are required"})
@@ -94,7 +94,7 @@ func (p *Provider) send(w http.ResponseWriter, r *http.Request) {
 		reply(w, 500, map[string]string{"error": "internal error"})
 		return
 	}
-	id := p.accept(channel, key, msg.To, msg.Subject+"\n"+msg.Body)
+	id := p.accept(channel, key, msg.To, msg.Campaign+"\n"+msg.Subject+"\n"+msg.Body)
 	if hit(p.faults.Slow) {
 		time.Sleep(p.faults.SlowDelay)
 	}

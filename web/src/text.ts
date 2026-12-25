@@ -1,6 +1,6 @@
 // Client-side mirror of the backend's personalization and length rules, for
 // instant feedback while typing. The backend checks again on save and approval.
-import type { Channel, Vars } from './api'
+import type { Channel, MessageStatus, Vars } from './api'
 
 export const LIMITS = { sms_body: 160, email_subject: 80, email_body: 5000 } as const
 export const NAME_FALLBACK = 'değerli müşterimiz'
@@ -33,6 +33,17 @@ export function smsParts(text: string): number {
 }
 
 export const channelName: Record<Channel, string> = { sms: 'SMS', email: 'E-posta' }
+
+/** Message statuses in display order. */
+export const messageStatuses: { key: MessageStatus; label: string }[] = [
+  { key: 'sent', label: 'Gönderildi' },
+  { key: 'sending', label: 'Gönderiliyor' },
+  { key: 'retrying', label: 'Tekrar denenecek' },
+  { key: 'queued', label: 'Sırada' },
+  { key: 'skipped', label: 'İzin geri çekildi' },
+  { key: 'failed', label: 'Gönderilemedi' },
+  { key: 'unknown', label: 'Belirsiz' },
+]
 
 const numbers = new Intl.NumberFormat('tr-TR')
 export const num = (n: number) => numbers.format(n)

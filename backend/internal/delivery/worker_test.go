@@ -1,0 +1,333 @@
+package delivery
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"campaign-composer/internal/campaign"
+	"campaign-composer/internal/composer"
+	"campaign-composer/internal/content"
+	"campaign-composer/internal/db/dbtest"
+	"campaign-composer/internal/mockprovider"
+	"campaign-composer/internal/segment"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var bg = context.Background()
+
+// approved queues one campaign for n consenting users.
+func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (campaign.Store, uuid.UUID) {
+	t.Helper()
+	for i := range n {
+		dbtest.User(t, pool, fmt.Sprintf("Ali%d", i), "İzmir", true, true)
+	}
+	s := campaign.Store{DB: pool}
+	id, err := s.Create(bg, "test brief", "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := segment.Parse([]byte(`{"any_of":[{"all_of":[{"type":"everyone"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveDraft(bg, id, composer.Analysis{Decision: "ok", Rule: rule, Channels: channels},
+		content.Draft{SMSBody: "Merhaba {{first_name}}", EmailSubject: "Konu", EmailBody: "Selam"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(bg, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	return s, id
+}
+
+func serve(t *testing.T, h http.Handler) string {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func claimOne(t *testing.T, w *Worker, channel string) Message {
+	t.Helper()
+	msgs, err := w.queue.Claim(bg, channel, 1)
+	if err != nil || len(msgs) != 1 {
+		t.Fatal(msgs, err)
+	}
+	return msgs[0]
+}
+
+type state struct {
+	Status    string
+	Attempts  int
+	Throttles int
+	Ambiguous bool
+	DueIn     time.Duration
+}
+
+func stateOf(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) (s state) {
+	t.Helper()
+	var due float64
+	if err := pool.QueryRow(bg, `SELECT status, attempts, throttles, ambiguous, extract(epoch FROM due_at - clock_timestamp())::float8
+		FROM messages WHERE id = $1`, id).Scan(&s.Status, &s.Attempts, &s.Throttles, &s.Ambiguous, &due); err != nil {
+		t.Fatal(err)
+	}
+	s.DueIn = time.Duration(due * float64(time.Second))
+	return s
+}
+
+// The central promise: several workers, an unreliable provider, and still
+// nobody gets a message twice, nobody is lost and the limit holds.
+func TestManyWorkersWithFaultyProvider(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{Error: .06, Drop: .04, Throttle: .005, Latency: 20 * time.Millisecond})
+	url := serve(t, provider.Handler())
+	const users = 250
+	s, id := approved(t, pool, users, "sms", "email")
+
+	ctx, stop := context.WithTimeout(bg, 50*time.Second)
+	defer stop()
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() { NewWorker(pool, url).Run(ctx) })
+	}
+	var p campaign.Progress
+	for p.Status != campaign.Completed && sleep(ctx, 200*time.Millisecond) {
+		var err error
+		if p, err = s.Progress(bg, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop()
+	wg.Wait()
+
+	st := provider.Stats()
+	t.Logf("progress %+v, provider %+v", p.Counts, st)
+	if p.Status != campaign.Completed {
+		t.Fatal("campaign did not finish")
+	}
+	if st.Duplicates != 0 {
+		t.Errorf("%d duplicate deliveries", st.Duplicates)
+	}
+	if st.TooEarly != 0 {
+		t.Errorf("%d retries ignored Retry-After", st.TooEarly)
+	}
+	for _, ch := range content.Channels {
+		if st.PeakRate[ch] > 100 {
+			t.Errorf("%s peaked at %d/s", ch, st.PeakRate[ch])
+		}
+	}
+	sent := p.Counts["sms"]["sent"] + p.Counts["email"]["sent"]
+	if sent != st.Accepted {
+		t.Errorf("we report %d sent, the provider accepted %d", sent, st.Accepted)
+	}
+	if total := sent + p.Counts["sms"]["failed"] + p.Counts["email"]["failed"]; total != 2*users {
+		t.Errorf("%d of %d messages accounted for", total, 2*users)
+	}
+}
+
+func TestLimiterHoldsAcrossWorkers(t *testing.T) {
+	pool := dbtest.New(t)
+	var mu sync.Mutex
+	var used []time.Time
+	var wg sync.WaitGroup
+	for range 60 { // independent callers, as if in different processes
+		wg.Go(func() {
+			l := Limiter{pool}
+			for range 4 {
+				s, err := l.Reserve(bg, "sms")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				sleep(bg, time.Until(s.Due))
+				if now := time.Now(); !s.Expired() {
+					mu.Lock()
+					used = append(used, now)
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	wg.Wait()
+	slices.SortFunc(used, time.Time.Compare)
+	peak, from := 0, 0
+	for i, at := range used {
+		for at.Sub(used[from]) >= time.Second {
+			from++
+		}
+		peak = max(peak, i-from+1)
+	}
+	t.Logf("%d slots used, peak %d/s", len(used), peak)
+	if peak > 100 {
+		t.Errorf("peak %d/s", peak)
+	}
+	if len(used) < 200 || peak < 80 {
+		t.Errorf("limiter wastes capacity: %d slots, peak %d/s", len(used), peak)
+	}
+}
+
+func TestCrashAfterSendDoesNotDeliverTwice(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{})
+	w := NewWorker(pool, serve(t, provider.Handler()))
+	approved(t, pool, 1, "sms")
+
+	first := claimOne(t, w, "sms")
+	if r := w.provider.Send(bg, first); r.outcome != outcomeSent { // sent, then the worker dies
+		t.Fatal(r)
+	}
+	if msgs, _ := w.queue.Claim(bg, "sms", 1); len(msgs) != 0 {
+		t.Fatal("a leased message must not be claimable")
+	}
+	if _, err := pool.Exec(bg, `UPDATE messages SET due_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	second := claimOne(t, w, "sms")
+	if !second.Ambiguous {
+		t.Error("an expired lease means the outcome is unknown")
+	}
+	w.handle(bg, first) // the "dead" worker wakes up: it lost its lease and must do nothing
+	if n := provider.Stats().Requests; n != 1 {
+		t.Fatalf("stale worker sent a request (%d in total)", n)
+	}
+	w.handle(bg, second)
+	if s := stateOf(t, pool, first.ID); s.Status != "sent" {
+		t.Errorf("%+v", s)
+	}
+	if st := provider.Stats(); st.Accepted != 1 || st.Replayed != 1 {
+		t.Errorf("%+v", st)
+	}
+}
+
+func TestConsentWithdrawnWhileWorkerHoldsMessage(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{})
+	w := NewWorker(pool, serve(t, provider.Handler()))
+	s, _ := approved(t, pool, 1, "sms", "email")
+	withdraw := func(ch string) {
+		if err := s.SetConsent(bg, 1, ch, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := claimOne(t, w, "sms")
+	withdraw("sms")
+	w.handle(bg, m)
+	if st := stateOf(t, pool, m.ID); st.Status != "skipped" || provider.Stats().Requests != 0 {
+		t.Errorf("must be skipped without a request: %+v, %+v", st, provider.Stats())
+	}
+
+	// Accepted by the provider, but we never heard back; then consent goes away.
+	m = claimOne(t, w, "email")
+	w.provider.Send(bg, m)
+	if err := w.apply(bg, m, result{outcome: outcomeNoAnswer}); err != nil {
+		t.Fatal(err)
+	}
+	withdraw("email")
+	if _, err := pool.Exec(bg, `UPDATE messages SET due_at = now() WHERE channel = 'email'`); err != nil {
+		t.Fatal(err)
+	}
+	w.handle(bg, claimOne(t, w, "email"))
+	if st := stateOf(t, pool, m.ID); st.Status != "sent" || provider.Stats().Requests != 1 {
+		t.Errorf("must be reported as delivered, without a new request: %+v, %+v", st, provider.Stats())
+	}
+}
+
+func Test429PausesTheChannelAndKeepsTheBudget(t *testing.T) {
+	for name, header := range map[string]func() string{
+		"seconds":   func() string { return "3" },
+		"http date": func() string { return time.Now().Add(4 * time.Second).UTC().Format(http.TimeFormat) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := dbtest.New(t)
+			w := NewWorker(pool, serve(t, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.Header().Set("Retry-After", header())
+				rw.WriteHeader(429)
+			})))
+			approved(t, pool, 1, "sms")
+			m := claimOne(t, w, "sms")
+			w.handle(bg, m)
+			s := stateOf(t, pool, m.ID)
+			if s.Status != "queued" || s.Attempts != 0 || s.Throttles != 1 || s.Ambiguous || s.DueIn < 2500*time.Millisecond || s.DueIn > 5*time.Second {
+				t.Errorf("%+v", s)
+			}
+			slot, err := Limiter{pool}.Reserve(bg, "sms") // any other worker
+			if err != nil || time.Until(slot.Due) < 2500*time.Millisecond {
+				t.Errorf("the channel must be paused: %v %v", time.Until(slot.Due), err)
+			}
+			if slot, _ = (Limiter{pool}).Reserve(bg, "email"); time.Until(slot.Due) > time.Second {
+				t.Error("the other channel must not be paused")
+			}
+		})
+	}
+}
+
+func TestGivingUp(t *testing.T) {
+	status := func(code, lookup int) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				code = lookup
+			}
+			w.WriteHeader(code)
+			fmt.Fprint(w, `{"id":"p1"}`)
+		})
+	}
+	for name, c := range map[string]struct {
+		h        http.Handler
+		attempts int // already used
+		want     string
+	}{
+		"first 500 is retried":              {status(500, 404), 0, "queued"},
+		"last 500, provider never got it":   {status(500, 404), maxAttempts - 1, "failed"},
+		"last 500, provider did accept it":  {status(500, 200), maxAttempts - 1, "sent"},
+		"last 500, provider cannot tell":    {status(500, 503), maxAttempts - 1, "unknown"},
+		"400 is final on the first attempt": {status(400, 404), 0, "failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := dbtest.New(t)
+			w := NewWorker(pool, serve(t, c.h))
+			approved(t, pool, 1, "sms")
+			m := claimOne(t, w, "sms")
+			m.Attempts = c.attempts
+			w.handle(bg, m)
+			if s := stateOf(t, pool, m.ID); s.Status != c.want || s.Attempts != c.attempts+1 {
+				t.Errorf("got %+v, want %s", s, c.want)
+			}
+		})
+	}
+}
+
+// Go's HTTP client would otherwise resend these requests on its own.
+func TestBrokenConnectionIsOneRequest(t *testing.T) {
+	var posts atomic.Int32
+	var breakNow atomic.Bool
+	p := NewProvider(serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		posts.Add(1)
+		if breakNow.Load() {
+			c, _, _ := http.NewResponseController(w).Hijack()
+			c.Close()
+			return
+		}
+		fmt.Fprint(w, `{"id":"p1"}`)
+	})))
+	m := Message{ID: uuid.New(), Channel: "sms", Recipient: "x", Body: "y"}
+	if r := p.Send(bg, m); r.outcome != outcomeSent { // leaves a reusable connection behind
+		t.Fatal(r)
+	}
+	breakNow.Store(true)
+	if r := p.Send(bg, m); r.outcome != outcomeNoAnswer {
+		t.Errorf("got %+v", r)
+	}
+	if n := posts.Load(); n != 2 {
+		t.Errorf("%d requests for 2 sends", n)
+	}
+}

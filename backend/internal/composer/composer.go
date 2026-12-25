@@ -143,7 +143,7 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest c
 			continue
 		}
 		draft, have = d.Normalize(), true
-		issues = Check(brief, draft, a.Channels, longest)
+		issues = Check(brief, nil, draft, a.Channels, longest)
 		if len(issues) == 0 {
 			return draft, issues, nil
 		}
@@ -160,8 +160,8 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest c
 }
 
 // Check runs every content rule: channel limits and faithfulness to the brief.
-func Check(brief string, d content.Draft, channels []string, longest content.Vars) []content.Issue {
-	return append(content.Validate(d, channels, longest), content.Grounding(brief, d, channels)...)
+func Check(brief string, addedLinks []string, d content.Draft, channels []string, longest content.Vars) []content.Issue {
+	return append(content.Validate(d, channels, longest), content.Grounding(brief, addedLinks, d, channels)...)
 }
 
 func decodeStrict(s string, v any) error {

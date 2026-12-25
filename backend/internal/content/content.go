@@ -138,20 +138,25 @@ var (
 	numberRe = regexp.MustCompile(`\d+(?:[.,]\d+)*`)
 )
 
-// Grounding compares generated copy with the brief. An invented link is the main
+// Links returns the links in a draft.
+func (d Draft) Links() []string {
+	return linkRe.FindAllString(d.SMSBody+"\n"+d.EmailSubject+"\n"+d.EmailBody, -1)
+}
+
+// Grounding compares generated copy with the brief (plus any links a person added). An invented link is the main
 // way an injected instruction could do harm, so it blocks approval; an invented
 // number (discount, date, price) is a warning the marketer has to see.
-func Grounding(brief string, d Draft, channels []string) []Issue {
+func Grounding(brief string, addedLinks []string, d Draft, channels []string) []Issue {
 	issues := []Issue{}
 	known := map[string]bool{}
 	plain := func(n string) string { return strings.ReplaceAll(n, ".", "") } // 1.000 = 1000
 	for _, n := range numberRe.FindAllString(brief, -1) {
 		known[plain(n)] = true
 	}
-	lowerBrief := strings.ToLower(brief)
+	sources := strings.ToLower(brief + "\n" + strings.Join(addedLinks, "\n"))
 	check := func(field, text string) {
 		for _, l := range linkRe.FindAllString(text, -1) {
-			if !strings.Contains(lowerBrief, strings.ToLower(strings.TrimRight(l, ".,;:!?"))) {
+			if !strings.Contains(sources, strings.ToLower(strings.TrimRight(l, ".,;:!?"))) {
 				issues = append(issues, Issue{field, fmt.Sprintf("Brief'te olmayan bir bağlantı içeriyor: %s", l), true})
 			}
 		}

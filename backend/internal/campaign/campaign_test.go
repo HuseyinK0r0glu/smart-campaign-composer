@@ -179,6 +179,23 @@ func TestApproveRefuses(t *testing.T) {
 	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) {
 		t.Errorf("an SMS that overflows for one recipient must be refused: %v", err)
 	}
+	phishing := content.Draft{SMSBody: "Hediyen için evil.com"}
+	s, id = draft(t, pool, `{"type":"everyone"}`, phishing, "sms")
+	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) {
+		t.Errorf("a link the AI invented must be refused: %v", err)
+	}
+	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, content.Draft{SMSBody: "Düzeltilmiş hediyen için evil.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(ctx, id, 2); !errors.As(err, &invalid) {
+		t.Errorf("editing around an invented link must not clear it: %v", err)
+	}
+	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, content.Draft{SMSBody: "Detaylar magaza.com adresinde"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(ctx, id, 3); err != nil {
+		t.Errorf("a link the marketer typed is allowed: %v", err)
+	}
 	s, id = draft(t, pool, `{"type":"everyone"}`, valid, "email")
 	if err := s.Approve(ctx, id, 1); !errors.Is(err, ErrNobody) {
 		t.Errorf("nobody consents to e-mail: %v", err)

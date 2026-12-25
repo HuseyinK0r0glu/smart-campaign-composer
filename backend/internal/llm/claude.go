@@ -75,19 +75,28 @@ func (c *Claude) Generate(ctx context.Context, req Request, onText func(string))
 	}
 }
 
-// explain turns API errors into something the marketer can act on. The original
-// error stays wrapped for the logs.
+// APIError is a failed API call. Error returns a message for the marketer; the
+// cause is available through Unwrap for the logs.
+type APIError struct {
+	Message string
+	Cause   error
+}
+
+func (e *APIError) Error() string { return e.Message }
+func (e *APIError) Unwrap() error { return e.Cause }
+
 func explain(err error) error {
+	msg := "Claude'a ulaşılamadı, tekrar dene"
 	var api *anthropic.Error
-	if !errors.As(err, &api) {
-		return fmt.Errorf("Claude'a ulaşılamadı: %w", err)
+	if errors.As(err, &api) {
+		switch api.StatusCode {
+		case 401, 403:
+			msg = "Claude API anahtarı geçersiz veya yetkisiz, ANTHROPIC_API_KEY değerini kontrol et"
+		case 429, 529:
+			msg = "Claude şu an yoğun, biraz sonra tekrar dene"
+		default:
+			msg = fmt.Sprintf("Claude isteği başarısız oldu (HTTP %d)", api.StatusCode)
+		}
 	}
-	switch api.StatusCode {
-	case 401, 403:
-		return fmt.Errorf("Claude API anahtarı geçersiz veya yetkisiz: %w", err)
-	case 429, 529:
-		return fmt.Errorf("Claude şu an yoğun, biraz sonra tekrar dene: %w", err)
-	default:
-		return fmt.Errorf("Claude isteği başarısız (HTTP %d): %w", api.StatusCode, err)
-	}
+	return &APIError{msg, err}
 }

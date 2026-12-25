@@ -1,0 +1,245 @@
+package httpapi
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"campaign-composer/internal/campaign"
+	"campaign-composer/internal/composer"
+	"campaign-composer/internal/content"
+	"campaign-composer/internal/db"
+	"campaign-composer/internal/db/dbtest"
+	"campaign-composer/internal/delivery"
+	"campaign-composer/internal/llm"
+	"campaign-composer/internal/mockprovider"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const example = "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
+
+type event struct {
+	name string
+	data string
+}
+
+type client struct {
+	t   *testing.T
+	url string
+}
+
+func start(t *testing.T, pool *pgxpool.Pool, model llm.Client) client {
+	srv := httptest.NewServer(API{campaign.Store{DB: pool}, composer.Composer{LLM: model}}.Handler())
+	t.Cleanup(srv.Close)
+	return client{t, srv.URL}
+}
+
+func (c client) do(method, path string, body, out any) int {
+	c.t.Helper()
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest(method, c.url+path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func (c client) events(method, path string, body any) []event {
+	c.t.Helper()
+	b, _ := json.Marshal(body)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, method, c.url+path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		c.t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, ct)
+	}
+	var out []event
+	var e event
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		if v, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+			e.name = v
+		} else if v, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+			e.data = v
+			out = append(out, e)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		c.t.Fatal(err)
+	}
+	return out
+}
+
+func (c client) compose(brief string) (detail, []event) {
+	c.t.Helper()
+	ev := c.events("POST", "/api/campaigns", map[string]string{"brief": brief})
+	last := ev[len(ev)-1]
+	if last.name != "done" {
+		c.t.Fatalf("last event is %+v", last)
+	}
+	var d detail
+	if err := json.Unmarshal([]byte(last.data), &d); err != nil {
+		c.t.Fatal(err)
+	}
+	return d, ev
+}
+
+// Brief to delivery through the public API, with the real worker and provider.
+func TestWholeFlow(t *testing.T) {
+	pool := dbtest.New(t)
+	if err := db.Seed(context.Background(), pool, 3000); err != nil {
+		t.Fatal(err)
+	}
+	provider := mockprovider.New(mockprovider.Faults{Error: .05, Drop: .02, Latency: 10 * time.Millisecond})
+	psrv := httptest.NewServer(provider.Handler())
+	defer psrv.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { delivery.NewWorker(pool, psrv.URL).Run(ctx); close(stopped) }()
+	defer func() { stop(); <-stopped }()
+	c := start(t, pool, llm.Mock{})
+
+	d, ev := c.compose(example)
+	if ev[0].name != "campaign" || ev[1].name != "audience" || ev[2].name != "delta" {
+		t.Fatalf("unexpected order: %v %v %v", ev[0].name, ev[1].name, ev[2].name)
+	}
+	if d.Status != campaign.Draft || d.Audience == nil || d.Audience.SMS == 0 || len(d.Issues) != 0 {
+		t.Fatalf("%+v", d)
+	}
+	path := "/api/campaigns/" + d.ID.String()
+
+	d.Content.SMSBody = "Selam {{first_name}}, %30 indirim seni bekliyor!"
+	var edited detail
+	if code := c.do("PATCH", path, map[string]any{"version": d.Version, "channels": d.Channels, "content": d.Content}, &edited); code != 200 {
+		t.Fatal(code)
+	}
+	if code := c.do("POST", path+"/approve", map[string]int{"version": d.Version}, nil); code != 409 {
+		t.Fatalf("approving the version before the edit: %d", code)
+	}
+	for range 2 { // a double click
+		var approved detail
+		if code := c.do("POST", path+"/approve", map[string]int{"version": edited.Version}, &approved); code != 200 {
+			t.Fatal(code)
+		}
+	}
+
+	ev = c.events("GET", path+"/progress", nil)
+	var p campaign.Progress
+	if err := json.Unmarshal([]byte(ev[len(ev)-1].data), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Status != campaign.Completed || p.Counts["sms"]["sent"] != d.Audience.SMS || p.Counts["email"]["sent"] != d.Audience.Email {
+		t.Fatalf("audience %+v, progress %+v", d.Audience, p)
+	}
+	if s := provider.Stats(); s.Duplicates != 0 || s.Accepted != d.Audience.SMS+d.Audience.Email {
+		t.Fatalf("%+v", s)
+	}
+	var rows []campaign.MessageRow
+	c.do("GET", path+"/messages?status=sent", nil, &rows)
+	if len(rows) == 0 || rows[0].Status != "sent" {
+		t.Fatalf("%+v", rows)
+	}
+	var list []campaign.Summary
+	c.do("GET", "/api/campaigns", nil, &list)
+	if len(list) != 1 || list[0].Sent != list[0].Total {
+		t.Fatalf("%+v", list)
+	}
+}
+
+type failing struct{ err error }
+
+func (failing) Name() string { return "failing" }
+func (f failing) Generate(context.Context, llm.Request, func(string)) (string, error) {
+	return "", f.err
+}
+
+func TestComposeFailuresAreStoredAndExplained(t *testing.T) {
+	pool := dbtest.New(t)
+	secret := errors.New("sk-ant-secret at 10.0.0.1")
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"api error": {&llm.APIError{Message: "Claude şu an yoğun, biraz sonra tekrar dene", Cause: secret}, "yoğun"},
+		"refusal":   {llm.ErrRefused, "reddetti"},
+		"other":     {secret, "tekrar dene"},
+	} {
+		d, _ := start(t, pool, failing{c.err}).compose(example)
+		if d.Status != campaign.Failed || !strings.Contains(d.Message, c.want) || strings.Contains(d.Message, "secret") {
+			t.Errorf("%s: %s %q", name, d.Status, d.Message)
+		}
+	}
+}
+
+func TestBriefsThatNeedTheMarketer(t *testing.T) {
+	pool := dbtest.New(t)
+	dbtest.User(t, pool, "Ali", "Ankara", false, false)
+	c := start(t, pool, llm.Mock{})
+	for brief, want := range map[string]string{
+		"Güzel bir kampanya yapalım":              "Kime göndermek",
+		"İzmir'deki kullanıcılara haber ver":      "uyan kullanıcı yok",
+		"Ankara'daki kullanıcılara haber verelim": "iletişim izni vermemiş",
+	} {
+		if d, _ := c.compose(brief); d.Status != campaign.NeedsInput || !strings.Contains(d.Message, want) {
+			t.Errorf("%s: %s %q", brief, d.Status, d.Message)
+		}
+	}
+}
+
+func TestBadRequests(t *testing.T) {
+	pool := dbtest.New(t)
+	u := dbtest.User(t, pool, "Ali", "Ankara", true, true)
+	c := start(t, pool, llm.Mock{})
+	d, _ := c.compose("Tüm kullanıcılara haber ver")
+	camp := "/api/campaigns/" + d.ID.String()
+	user := fmt.Sprintf("/api/users/%d/consent", u)
+	type m = map[string]any
+	for name, r := range map[string]struct {
+		method, path string
+		body         any
+		want         int
+	}{
+		"short brief":      {"POST", "/api/campaigns", m{"brief": "x"}, 422},
+		"unknown key":      {"POST", "/api/campaigns", m{"brief": example, "rule": "1=1"}, 400},
+		"bad id":           {"GET", "/api/campaigns/1", nil, 404},
+		"unknown id":       {"GET", "/api/campaigns/00000000-0000-0000-0000-000000000000", nil, 404},
+		"no channels":      {"PATCH", camp, m{"version": 1, "channels": []string{"fax"}, "content": content.Draft{}}, 422},
+		"consent channel":  {"PUT", user, m{"channel": "fax", "granted": true}, 422},
+		"consent no value": {"PUT", user, m{"channel": "sms"}, 422},
+		"unknown user":     {"PUT", "/api/users/999999/consent", m{"channel": "sms", "granted": true}, 404},
+		"ready":            {"GET", "/readyz", nil, 200},
+	} {
+		var body m
+		if code := c.do(r.method, r.path, r.body, &body); code != r.want {
+			t.Errorf("%s: got %d %v, want %d", name, code, body, r.want)
+		}
+	}
+	resp, err := http.Post(c.url+camp+"/approve", "text/plain", strings.NewReader(`{"version":1}`))
+	if err != nil || resp.StatusCode != 415 {
+		t.Errorf("a cross-site form post must be refused: %v %v", resp.StatusCode, err)
+	}
+}

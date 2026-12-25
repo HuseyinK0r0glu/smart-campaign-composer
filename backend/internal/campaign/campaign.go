@@ -52,10 +52,16 @@ type Campaign struct {
 	Analysis    *composer.Analysis `json:"analysis"`
 	Channels    []string           `json:"channels"`
 	Content     content.Draft      `json:"content"`
+	AddedLinks  []string           `json:"-"`
 	Version     int                `json:"version"`
 	CreatedAt   time.Time          `json:"created_at"`
 	ApprovedAt  *time.Time         `json:"approved_at"`
 	CompletedAt *time.Time         `json:"completed_at"`
+}
+
+// Issues checks the content against the channel limits and the brief.
+func (c Campaign) Issues(longest content.Vars) []content.Issue {
+	return composer.Check(c.Brief, c.AddedLinks, c.Content, c.Channels, longest)
 }
 
 // Audience is who a rule reaches right now.
@@ -81,13 +87,13 @@ func (s Store) Create(ctx context.Context, brief, llm string) (uuid.UUID, error)
 	return id, err
 }
 
-const columns = `id, brief, status, llm, message, analysis, channels, sms_body, email_subject, email_body, version, created_at, approved_at, completed_at`
+const columns = `id, brief, status, llm, message, analysis, channels, sms_body, email_subject, email_body, added_links, version, created_at, approved_at, completed_at`
 
 func scan(row pgx.CollectableRow) (Campaign, error) {
 	var c Campaign
 	var analysis []byte
 	err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.LLM, &c.Message, &analysis, &c.Channels,
-		&c.Content.SMSBody, &c.Content.EmailSubject, &c.Content.EmailBody, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.CompletedAt)
+		&c.Content.SMSBody, &c.Content.EmailSubject, &c.Content.EmailBody, &c.AddedLinks, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.CompletedAt)
 	if err == nil && analysis != nil {
 		err = json.Unmarshal(analysis, &c.Analysis)
 	}
@@ -169,8 +175,16 @@ func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []s
 			return ErrVersion
 		}
 		d = d.Normalize()
+		// A link that was not there before this edit was typed by a person.
+		before := c.Content.Links()
+		for _, l := range d.Links() {
+			if !slices.Contains(before, l) {
+				c.AddedLinks = append(c.AddedLinks, l)
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE campaigns SET channels = $2, sms_body = $3, email_subject = $4, email_body = $5,
-			version = version + 1, updated_at = now() WHERE id = $1`, id, channels, d.SMSBody, d.EmailSubject, d.EmailBody); err != nil {
+			added_links = $6, version = version + 1, updated_at = now() WHERE id = $1`,
+			id, channels, d.SMSBody, d.EmailSubject, d.EmailBody, c.AddedLinks); err != nil {
 			return err
 		}
 		out, err = get(ctx, tx, id, "")
@@ -236,7 +250,7 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 		if len(recipients) == 0 {
 			return ErrNobody
 		}
-		if issues := content.Validate(c.Content, c.Channels, longest); content.Blocking(issues) {
+		if issues := c.Issues(longest); content.Blocking(issues) {
 			return InvalidError{issues}
 		}
 		var rows [][]any

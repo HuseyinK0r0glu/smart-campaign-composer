@@ -67,15 +67,18 @@ func TestNormalizeComposesUnicode(t *testing.T) {
 
 func TestGrounding(t *testing.T) {
 	brief := "Sepette bırakanlara %30 indirim, detay: magaza.com/firsat"
-	if is := Grounding(brief, Draft{SMSBody: "%30 indirim! magaza.com/firsat."}, []string{SMS}); len(is) != 0 {
+	if is := Grounding(brief, nil, Draft{SMSBody: "%30 indirim! magaza.com/firsat."}, []string{SMS}); len(is) != 0 {
 		t.Fatalf("faithful copy flagged: %v", is)
 	}
-	if is := Grounding(brief, Draft{SMSBody: "%50 indirim"}, []string{SMS}); len(is) != 1 || is[0].Blocking {
+	if is := Grounding(brief, nil, Draft{SMSBody: "%50 indirim"}, []string{SMS}); len(is) != 1 || is[0].Blocking {
 		t.Fatalf("invented discount must warn: %v", is)
 	}
 	for _, l := range []string{"https://evil.example/x", "evil.com", "www.evil.xyz", "bit.ly/abc"} {
-		if is := Grounding(brief, Draft{SMSBody: "Tıkla " + l}, []string{SMS}); !Blocking(is) {
+		if is := Grounding(brief, nil, Draft{SMSBody: "Tıkla " + l}, []string{SMS}); !Blocking(is) {
 			t.Errorf("invented link %s must block: %v", l, is)
+		}
+		if is := Grounding(brief, []string{l}, Draft{SMSBody: "Tıkla " + l}, []string{SMS}); Blocking(is) {
+			t.Errorf("a link the marketer added must pass: %v", is)
 		}
 	}
 }

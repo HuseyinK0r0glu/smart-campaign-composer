@@ -36,6 +36,8 @@ CREATE TABLE campaigns (
     sms_body      text NOT NULL DEFAULT '',
     email_subject text NOT NULL DEFAULT '',
     email_body    text NOT NULL DEFAULT '',
+    -- links a person typed in; any other link must come from the brief
+    added_links   text[] NOT NULL DEFAULT '{}',
     -- bumped on every edit; approval names the version the approver saw
     version       integer NOT NULL DEFAULT 1,
     created_at    timestamptz NOT NULL DEFAULT now(),

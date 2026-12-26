@@ -1,83 +1,85 @@
 # Campaign Composer
 
-Pazarlamacının doğal dille yazdığı kampanya isteğini hedef kitleye ve SMS/e-posta metnine çevirir, onaya sunar, gönderir ve sonucu canlı gösterir. Alıcılar ve sağlayıcı sahtedir; gerçek kimseye mesaj gitmez.
+Turns a campaign request that a marketer writes in natural language into a target audience and SMS/email copy, puts it up for approval, sends it and shows the result live. The recipients and the provider are fake; no real person is ever messaged.
 
-## Kurulum
+## Setup
 
-Gereken tek şey Docker (Compose v2).
-
-```sh
-docker compose up
-```
-
-Ardından http://localhost:8088 adresini aç. `.env` gerekmez: API anahtarı yoksa uygulama mock LLM ile çalışır ve bunu üst çubukta yazar. İlk açılışta 5.000 sahte kullanıcı oluşturulur. Port doluysa `WEB_PORT=9000 docker compose up`.
-
-Gerçek Claude ile çalıştırmak için `.env.example` dosyasını `.env` olarak kopyala ve `ANTHROPIC_API_KEY` değerini gir. Varsayılan model `claude-opus-5-6`, Anthropic tarafında 30 günlük veri saklama gerektirir. Kuruluşun sıfır veri saklama kullanıyorsa `ANTHROPIC_MODEL=claude-opus-5-5` yaz.
-
-## Testler
+The only requirement is Docker (Compose v2).
 
 ```sh
-make test   # tüm testler; yalnızca Docker gerekir
-make eval   # AI doğruluk ölçümü
+docker compose up --build
 ```
 
-İlk `make test` bağımlılıkları indirip derlediği için birkaç dakika sürebilir.
+Then open http://localhost:8088. No `.env` is needed: without an API key the app runs on a mock LLM and says so in the top bar. The first start creates 5,000 fake users. If the port is taken: `WEB_PORT=9000 docker compose up --build`.
 
-Başlıca senaryolar:
+To use the real Claude, copy `.env.example` to `.env` and fill in `ANTHROPIC_API_KEY`. The default model, `claude-opus-5-6`, requires 30-day data retention at Anthropic. If your organization uses zero data retention, set `ANTHROPIC_MODEL=claude-opus-5-5`.
 
-| Konu | Test |
+`docker compose down` stops the app; `make reset` also deletes the database.
+
+## Tests
+
+```sh
+make test   # all tests; only Docker is needed
+make eval   # AI accuracy measurement
+```
+
+The first `make test` downloads and compiles dependencies, which can take a few minutes.
+
+Main scenarios:
+
+| Topic | Test |
 |---|---|
-| 3 worker, hatalı sağlayıcı: mükerrer yok, kayıp yok, sınır aşılmıyor | `delivery/TestManyWorkersWithFaultyProvider` |
-| Gönderdikten sonra çöken worker | `delivery/TestCrashAfterSendDoesNotDeliverTwice` |
-| Onaydan sonra geri çekilen izin | `delivery/TestConsentWithdrawnWhileWorkerHoldsMessage` |
-| `Retry-After`, saniye ve HTTP tarihi | `delivery/Test429PausesTheChannelAndKeepsTheBudget` |
-| Aynı anda 10 onay | `campaign/TestConcurrentApprovalsQueueOnce` |
-| Kural dili dışındaki her çıktı reddediliyor | `segment/TestParseRejectsAnythingOutsideTheLanguage` |
-| Brief'ten teslimata HTTP üzerinden tam akış | `httpapi/TestWholeFlow` |
+| 3 workers and a faulty provider: no duplicates, no losses, limit respected | `delivery/TestManyWorkersWithFaultyProvider` |
+| A worker that crashes after sending | `delivery/TestCrashAfterSendDoesNotDeliverTwice` |
+| Consent withdrawn after approval | `delivery/TestConsentWithdrawnWhileWorkerHoldsMessage` |
+| `Retry-After` as seconds and as an HTTP date | `delivery/Test429PausesTheChannelAndKeepsTheBudget` |
+| 10 approvals at the same time | `campaign/TestConcurrentApprovalsQueueOnce` |
+| Anything outside the rule language is rejected | `segment/TestParseRejectsAnythingOutsideTheLanguage` |
+| Full flow over HTTP, from brief to delivery | `httpapi/TestWholeFlow` |
 
-## Mimari
+## Architecture
 
 ```
-tarayıcı ── web (nginx, React) ── api ──┬── Claude veya mock LLM
-                                        │
-                                    Postgres  (kullanıcılar, kampanyalar, kuyruk, hız sınırı)
-                                        │
-                                   worker × 2 ── mock-provider
+browser ── web (nginx, React) ── api ──┬── Claude or mock LLM
+                                       │
+                                   Postgres  (users, campaigns, queue, rate limit)
+                                       │
+                                  worker × 2 ── mock-provider
 ```
 
-1. **Brief → kitle.** Model bir kural (JSON) üretir. Backend kuralı doğrular, parametreli SQL'e çevirir ve izinlere göre kişi sayısını hesaplar.
-2. **Kitle → metin.** Metinler stream edilir, limitler ve brief'e sadakat denetlenir. Sorun varsa modele bir kez düzelttirilir.
-3. **Onay.** Pazarlamacı düzenler ve gördüğü sürümü onaylar. Alıcılar ve kişiselleştirilmiş metinler tek transaction'da kuyruğa yazılır.
-4. **Gönderim.** Worker'lar ortak hız sınırıyla gönderir; hata, 429 ve kopan bağlantıları yönetir.
-5. **Takip.** Durum SSE ile ekrana akar. Alıcı tablosundan izin geri çekilerek davranış denenebilir.
+1. **Brief → audience.** The model produces a rule (JSON). The backend validates it, turns it into parameterized SQL and counts people according to their consent.
+2. **Audience → copy.** The texts are streamed and checked against the limits and the brief. If there is a problem, the model gets one chance to fix it.
+3. **Approval.** The marketer edits, then approves the version on screen. Recipients and personalized texts are queued in a single transaction.
+4. **Delivery.** Workers send under a shared rate limit and handle errors, 429s and dropped connections.
+5. **Tracking.** Status streams to the screen over SSE. Withdrawing consent in the recipient table lets you try that behaviour.
 
-Kararların nedenleri: [DECISIONS.md](DECISIONS.md). Kod yapısı ve kurallar: [CLAUDE.md](CLAUDE.md).
+Reasons for the decisions: [DECISIONS.md](DECISIONS.md). Code layout and rules: [CLAUDE.md](CLAUDE.md).
 
-| Uç | İçerik |
+| Endpoint | Content |
 |---|---|
-| `/healthz`, `/readyz` | API ayakta mı, veritabanına ulaşıyor mu |
-| `/metrics` | Prometheus; kanal ve duruma göre mesajlar, kuyruk gecikmesi, brief sonuçları |
-| worker `:8080/metrics`, `/healthz` | Worker başına deneme, yanıt süresi, kaçırılan slot (yalnızca Compose ağında) |
-| mock-provider `:8080/stats` | Sağlayıcının gözünden kabul, mükerrer ve en yüksek hız |
+| `/healthz`, `/readyz` | Is the API up, can it reach the database |
+| `/metrics` | Prometheus; messages by channel and status, queue delay, brief outcomes |
+| worker `:8080/metrics`, `/healthz` | Per worker: attempts, response time, missed slots (only inside the Compose network) |
+| mock-provider `:8080/stats` | From the provider's side: accepted, duplicates and peak rate |
 
 ```sh
 docker compose exec mock-provider wget -qO- http://127.0.0.1:8080/stats
 ```
 
-## Doğrulama
+## Verification
 
-Çalışan Compose kurulumunda 5.000 kullanıcının tamamına bir kampanya gönderildi (7.459 mesaj). Bu sırada 8 eşzamanlı onay isteği atıldı, bir worker `docker kill` ile öldürüldü ve kuyruktaki 20 mesajın alıcısının izni geri çekildi. Sonuç: 7.439 mesaj kabul edildi, 20'si atlandı, mükerrer 0, en yüksek hız 92 istek/sn, `Retry-After` ihlali 0.
+One campaign was sent to all 5,000 users on a running Compose setup (7,459 messages). Meanwhile 8 approval requests were made at once, one worker was killed with `docker kill`, and consent was withdrawn for the recipients of 20 queued messages. Result: 7,439 messages accepted, 20 skipped, 0 duplicates, a peak of 92 requests/s, 0 `Retry-After` violations.
 
-## Sınırlamalar
+## Limitations
 
-- **Gerçek Claude API ile denenmedi.** Geliştirme sırasında API anahtarı yoktu. İstemci, Messages API'nin stream biçimini taklit eden bir sunucuya karşı test edildi. `make eval` gerçek modelle çalışmaya hazır, ama gerçek modelin skoru bilinmiyor.
-- Mock LLM kural tabanlıdır ve sınırlı Türkçe kalıp tanır. 18 eval senaryosundan 15'ini geçer; "ya da" içeren, İngilizce ve aldatıcı brief'leri yönetemez. Bu skor gerçek modelin doğruluğunu göstermez.
-- Kitle kuralı arayüzden doğrudan düzenlenemez; brief değiştirilip yeniden hazırlanır ve bu yeni bir kampanya oluşturur.
-- Başlamış gönderim durdurulamaz.
-- Kimlik doğrulama, yetkilendirme ve istek başına kota yok. Port yalnızca `127.0.0.1` üzerinden yayınlanır.
-- Bir mesaj "bir kampanyada bir kez" kuralına uyar. Aynı içerik iki ayrı kampanyada onaylanırsa iki kez gider; sıklık sınırı yok.
-- Mock sağlayıcı kabul ettiği anahtarları bellekte tutar. Gönderim sırasında yeniden başlatılırsa mükerrer koruması sıfırlanır.
-- Onay tüm alıcıları belleğe alır. On binlerce kişi için uygun, milyonlarca kişi için parça parça işlenmesi gerekir.
-- Seed tarihleri ilk açılışa göredir. Haftalar sonra "son 30 gün" kitleleri küçülür; `make reset` ile yenilenir.
-- Arayüz testleri jsdom üzerinde çalışır. Tarayıcı kontrolü geliştirme sırasında elle yapıldı, `make test` içinde değil.
-- Bonus maddeler (zamanlama, A/B, dile göre içerik, CI) yapılmadı.
+- **Not tried with the real Claude API.** No API key was available during development. The client was tested against a server that imitates the streaming format of the Messages API. `make eval` is ready to run with the real model, but its score is unknown.
+- The mock LLM is rule-based and recognizes a limited set of **English** patterns; it does not understand Turkish briefs. It passes 15 of the 18 eval cases and cannot handle briefs that contain "or", ask for another language or are deceptive. This score says nothing about the accuracy of the real model.
+- The audience rule cannot be edited directly in the UI; the brief is changed and prepared again, which creates a new campaign.
+- A send that has started cannot be stopped.
+- There is no authentication, authorization or request quota. The port is published on `127.0.0.1` only.
+- "Once" applies within a campaign. If the same content is approved in two campaigns it goes out twice; there is no frequency cap.
+- The mock provider keeps accepted keys in memory. If it restarts during a send, its duplicate protection is reset.
+- Approval loads all recipients into memory. That is fine for tens of thousands of people; millions would need batching.
+- Seed dates are relative to the first start. Weeks later the "last 30 days" audiences shrink; `make reset` renews them.
+- UI tests run on jsdom. Browser checks were done by hand during development and are not part of `make test`.
+- The bonus items (scheduling, A/B, content by language, CI) were not done.

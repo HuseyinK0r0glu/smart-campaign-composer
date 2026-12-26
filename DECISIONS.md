@@ -1,70 +1,72 @@
-# Kararlar
+# Decisions
 
-Her başlıkta karar, neden ve elenen seçenek var.
+Each section gives the decision, the reason and the alternative that was rejected.
 
-## Genel mimari
+## Architecture
 
-**React.** Case dokümanı Vue.js, onu gönderen mail ise "frontend seçimi sana ait" diyor. Mail esas alındı.
+**React.** The case document says Vue.js; the email that came with it says the frontend is my choice. I followed the email.
 
-**Tek veritabanı: kuyruk ve hız sınırı da Postgres'te.** Onay, alıcı listesini dondurup mesajları kuyruğa aynı transaction'da yazıyor. Redis ya da RabbitMQ kullansaydım "kampanya onaylandı ama kuyruğa yazılamadı" durumu için ayrıca outbox gerekecekti. Kanal başına 100 mesaj/sn Postgres için küçük bir yük. Bedeli: binlerce mesaj/sn gerektiğinde bu tasarım yetmez, o noktada kuyruğu ayırmak gerekir.
+**One database: the queue and the rate limit also live in Postgres.** Approval freezes the recipient list and queues the messages in the same transaction. With Redis or RabbitMQ I would also have needed an outbox for the case "campaign approved but not queued". 100 messages/s per channel is a small load for Postgres. The cost: this design is not enough for thousands of messages per second; at that point the queue has to be split out.
 
-**API ve worker ayrı süreçler, tek kod tabanı.** Worker sayısı API'den bağımsız artıyor. Compose iki worker ile açılıyor ki eşzamanlılık iddiası varsayılan kurulumda sınansın.
+**API and worker are separate processes from one codebase.** The number of workers scales independently of the API. Compose starts two workers so that the concurrency claims are exercised in the default setup.
 
 ## AI
 
-**Model SQL değil, kapalı bir kural dili üretiyor.** `any_of / all_of` biçiminde, 7 koşul tipli JSON. Bilinmeyen alan, tip, şehir veya aralık dışı sayı reddediliyor. SQL'i yalnızca backend kuruyor ve değerler bind parametresi. Elenen: üretilen SQL'i salt okunur rolde çalıştırmak. Enjeksiyonu sınırlardı ama kuralı kullanıcıya açıklamayı ve doğrulamayı zorlaştırırdı.
+**The model produces a closed rule language, not SQL.** JSON in `any_of / all_of` form with 7 condition types. Unknown fields, types, cities and out-of-range numbers are rejected. Only the backend builds SQL, and values are bind parameters. Rejected: running generated SQL under a read-only role. That would limit injection but make the rule harder to validate and to explain to the user.
 
-**Derinliği sabit VE/VEYA.** Özyinelemeli ağaç yerine "VE gruplarının VEYA'sı" kullandım. Aynı ifadeleri kapsıyor, şeması ve ekrandaki anlatımı basit kalıyor.
+**AND/OR with a fixed depth.** An OR of AND groups instead of a recursive tree. It covers the same expressions and keeps the schema and the on-screen explanation simple.
 
-**Boş kural "herkes" demek değil.** Herkese göndermek için modelin açıkça `everyone` yazması gerekiyor. Eksik çıktı yanlışlıkla toplu gönderime dönüşmüyor.
+**An empty rule does not mean "everyone".** To target everyone, the model has to write `everyone` explicitly. Missing output cannot turn into a mass send by accident.
 
-**Structured output kullansam da her şeyi yeniden doğruluyorum.** Şema biçimi sağlıyor ama şehir adı veya sayı aralığı gibi kuralları ifade etmiyor. Doğrulama düşerse hata modele bir kez geri veriliyor. İkincide de olmazsa kitle için işlem duruyor, metin için taslak sorunlarıyla birlikte pazarlamacıya gösteriliyor.
+**Everything is validated again despite structured output.** The schema fixes the shape but does not express rules such as city names or number ranges. When validation fails, the error goes back to the model once. If the second attempt also fails, the audience step stops; for copy, the draft is shown to the marketer together with its problems.
 
-**İki ayrı çağrı.** Önce kitle, sonra metin. Metin çağrısı kitledeki en uzun ismi bilerek doğrulanabiliyor ve kullanıcı kitleyi metni beklemeden görüyor.
+**Two separate calls.** Audience first, then copy. The copy can be checked against the longest name in the audience, and the user sees the audience without waiting for the text.
 
-**Prompt injection: modele güvenmek yerine etkisini sınırlamak.**
-1. Brief, JSON olarak kaçışlanıp etiket içine konuyor; etiketi kapatamıyor.
-2. Modelin aracı yok ve çıktısı kapalı kural dili. Kandırılsa bile yapabileceği en kötü şey yanlış kitle veya metin önermek.
-3. İzin filtresi, limitler ve onay modelin dışında.
-4. Brief'te olmayan bağlantı onayı engelliyor (backend'de de). Brief'te olmayan sayı uyarı olarak görünüyor.
-5. Son karar insanda; kural düz Türkçe gösteriliyor.
+**Prompt injection: limit its effect instead of trusting the model.**
+1. The brief is escaped as JSON and placed inside a tag it cannot close.
+2. The model has no tools and its output is a closed rule language. Even if it is fooled, the worst it can do is propose the wrong audience or copy.
+3. The consent filter, the limits and approval are outside the model.
+4. A link that is not in the brief blocks approval, in the backend too. A number that is not in the brief shows as a warning.
+5. A person makes the final decision, and the rule is shown in plain English.
 
-**Doğruluğu kuralın metniyle değil, seçtiği kişilerle ölçüyorum.** Eval, beklenen ve üretilen kuralı aynı veritabanında çalıştırıp precision ve recall hesaplıyor. Aynı kitleyi farklı yazan iki kural eşit sayılıyor. 18 senaryoda belirsiz, aldatıcı ve injection içeren brief'ler de var.
+**Accuracy is measured by the people a rule selects, not by its text.** The eval runs the expected and the produced rule on the same database and computes precision and recall. Two rules that spell the same audience differently score the same. The 18 cases include vague and deceptive briefs and ones with injection.
 
-**Mock LLM aynı arayüzün arkasında ham JSON üretiyor.** Ayrıştırma, doğrulama ve stream kodu iki modda da aynı. Claude hata verince mock'a düşülmüyor, çünkü kullanıcı metnin gerçek modelden gelmediğini fark etmezdi.
+**The mock LLM produces raw JSON behind the same interface.** Parsing, validation and streaming code are the same in both modes. When Claude fails there is no fallback to the mock, because the user would not notice that the text did not come from the real model.
 
-**Varsayılan model `claude-opus-5-6`, düşük effort.** Kısa ve yapılandırılmış iş. `ANTHROPIC_MODEL` ile değişiyor. API'nin sunucu taraflı `fallbacks` özelliği açık: güvenlik sınıflandırıcısı isteği reddederse başka bir model yanıtlıyor.
+**The default model is `claude-opus-5-6` at low effort.** The task is short and structured. `ANTHROPIC_MODEL` changes it. The API's server-side `fallbacks` feature is on: if a safety classifier declines the request, another model answers.
 
-## İçerik
+## Content
 
-**160 karakter sınırı kişiselleştirmeden sonra uygulanıyor.** `{{first_name}}` 14 karakter, "Abdurrahman" 11. Kontrol, kitledeki en uzun değerle yapılıyor ve onay anında gerçek alıcılarla tekrarlanıyor. İsmi olmayanlara "değerli müşterimiz" yazılıyor ve o da hesaba katılıyor.
+**The 160-character limit applies after personalization.** `{{first_name}}` is 14 characters, "Abdurrahman" is 11. The check uses the longest value in the audience and is repeated with the real recipients at approval. People without a name get "valued customer", which is counted too.
 
-**Türkçe karakter uyarısı.** ş, ğ, ı gibi harfler SMS'i UCS-2'ye geçirir ve parça 70 karaktere iner. Case sınırı 160 karakter olduğu için bunu engellemiyorum, parça sayısını gösteriyorum.
+**A warning about SMS parts.** Letters such as ş, ğ and ı, which Turkish names contain, switch an SMS to UCS-2 and cut a part to 70 characters. The case sets the limit at 160 characters, so this is not blocked; the number of parts is shown.
 
-## Onay
+## Approval
 
-**Onay, görülen sürümü onaylar.** İstek sürüm numarası taşıyor; içerik arada değiştiyse 409 dönüyor. Satır kilidi eşzamanlı onayları sıraya sokuyor, aynı sürümün ikinci onayı başarı dönüp hiçbir şey eklemiyor. `UNIQUE (campaign_id, user_id, channel)` son emniyet.
+**Approval applies to the version that was seen.** The request carries a version number; if the content changed in between, the answer is 409. A row lock serializes concurrent approvals, and a second approval of the same version succeeds without adding anything. `UNIQUE (campaign_id, user_id, channel)` is the last safeguard.
 
-**Kitle onay anında hesaplanıp donduruluyor.** Ekrandaki sayı ile gönderilen sayı arada yeni bir alışveriş olursa birkaç kişi oynayabilir. Güncel olanı tercih ettim.
+**The audience is computed and frozen at approval.** The number on screen and the number sent can differ by a few people if a new purchase comes in between. I preferred the up-to-date one.
 
-## Gönderim
+## Delivery
 
-**Garanti: en az bir kez istek, en fazla bir kez teslim.** Ağ üzerinden tam bir kez göndermek mümkün değil. Mesaj kimliği idempotency anahtarı ve her denemede aynı. Sağlayıcı kabul edip yanıt veremeden bağlantı koparsa mesaj "belirsiz" işaretlenip aynı anahtarla tekrar soruluyor. Denemeler biterse sağlayıcıya durum sorgusu yapılıyor. O da yanıtsızsa sonuç "Gönderilemedi" değil "Belirsiz", çünkü yanlış bir "gönderilemedi" elle ikinci gönderime yol açar. Bu garanti sağlayıcının idempotency anahtarını desteklemesine bağlı.
+**The guarantee: requested at least once, delivered at most once.** Sending exactly once over a network is impossible. The message id is the idempotency key and is the same on every attempt. If the connection drops after the provider accepted but before it answered, the message is marked ambiguous and asked again with the same key. When attempts run out, the provider is queried for the status. If that also gets no answer, the result is "Unknown", not "Failed", because a wrong "failed" leads to a second, manual send. This guarantee depends on the provider supporting idempotency keys.
 
-**Süreli sahiplik (lease).** Worker mesajı `SKIP LOCKED` ile 30 saniyeliğine alıyor. Ölürse mesaj başka worker'a geçiyor. Geç uyanan eski worker, sahipliği kaybettiği için ne gönderebiliyor ne de durumu değiştirebiliyor.
+**Timed ownership (lease).** A worker takes a message for 30 seconds with `SKIP LOCKED`. If it dies, another worker takes over. An old worker that wakes up late has lost ownership and can neither send nor change the status.
 
-**Saniyede 90 slot, 100 değil.** Slotlar veritabanı saatine göre dağıtılıyor ve en fazla 100 ms geç kullanılabiliyor. Böylece herhangi bir 1 saniyelik pencerede en çok 1,1 × 90 + 1 = 100 istek çıkabiliyor. 100 slot dağıtsaydım tek bir gecikme sınırı aşardı. Bedeli yaklaşık %10 kapasite.
+**90 slots per second, not 100.** Slots are handed out on the database clock and can be used at most 100 ms late. In any 1-second window at most 1.1 × 90 + 1 = 100 requests can leave. With 100 slots, a single delay would exceed the limit. The cost is about 10% of capacity.
 
-**429 bütün kanalı durduruyor.** Sıradaki mesaj da aynı yanıtı alacağı için bekleme ortak tabloya yazılıyor. `Retry-After` saniye veya HTTP tarihi olabilir; tarih, saat farkına karşı yanıttaki `Date` ile karşılaştırılıyor. 429 mesajın deneme hakkından düşmüyor. Diğer hatalarda jitter'lı üstel bekleme ve en çok 5 deneme var; 429 dışındaki 4xx tekrar denenmiyor.
+**A 429 pauses the whole channel.** The next message would get the same answer, so the wait is written to the shared table. `Retry-After` can be seconds or an HTTP date; the date is compared with the response's `Date` to cope with clock differences. A 429 does not use up the message's attempts. Other errors get exponential backoff with jitter and at most 5 attempts; a 4xx other than 429 is not retried.
 
-**İzin üç yerde uygulanıyor.** Onayda alıcı seçilirken, izin geri çekildiğinde kuyruktaki mesajlar aynı transaction'da düşürülerek ve her istekten hemen önce. Geriye yalnızca son kontrol ile isteğin çıkması arasındaki milisaniyeler kalıyor. İzin tekrar verilirse düşen mesaj geri gelmiyor.
+**Consent is enforced in three places.** When recipients are selected at approval, when consent is withdrawn (queued messages are dropped in the same transaction), and right before every request. What remains are the milliseconds between the last check and the request leaving. A dropped message does not come back if consent is given again.
 
-**Go'nun gizli tekrarı kapatıldı.** `net/http`, `Idempotency-Key` taşıyan isteği bağlantı kopunca kendiliğinden yineliyor. Bu hem hız sınırını hem deneme kaydını atlıyordu. Testi: `TestBrokenConnectionIsOneRequest`.
+**Go's hidden retry is turned off.** `net/http` resends a request that carries an `Idempotency-Key` by itself when the connection breaks. That bypassed both the rate limit and the attempt log. Its test: `TestBrokenConnectionIsOneRequest`.
 
-## Arayüz
+## UI
 
-**Stream için SSE.** Veri tek yönlü; WebSocket gereksizdi. Metin üretimi tarayıcı kapansa da sunucuda tamamlanıyor, sayfa yenilenince sonuç bulunuyor.
+**SSE for streaming.** Data flows one way, so WebSocket was unnecessary. Generation finishes on the server even if the browser is closed, and a reload finds the result.
 
-**Canlı durum veritabanından okunuyor.** Yarım saniyede bir tam görüntü gönderiliyor. Hangi worker'ın gönderdiğinden bağımsız doğru ve yeniden bağlanan istemcinin geçmişe ihtiyacı yok. Bedeli: her açık sekme bir sorgu döngüsü demek.
+**Live status is read from the database.** A full snapshot is sent every half second. It is correct whichever worker did the sending, and a reconnecting client needs no history. The cost: every open tab is one query loop.
 
-**Onay modal yerine aynı çubukta iki adım.** İkinci adım mesaj sayısını ve geri dönüşü olmadığını söylüyor.
+**Approval is two steps in the same bar instead of a modal.** The second step states the number of messages and that it cannot be undone.
+
+**English throughout.** The project was first written in Turkish and then translated. Prompts, mock, eval cases and UI changed together, so the mock now reads English briefs only. The real model is told to write English copy unless the brief asks for another language.

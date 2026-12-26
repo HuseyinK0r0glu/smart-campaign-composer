@@ -1,44 +1,44 @@
 # Campaign Composer
 
-Brief'i kitle kuralına ve SMS/e-posta metnine çeviren, onaydan sonra gönderen uygulama. Go backend, Postgres, React arayüz.
+Turns a brief into an audience rule and SMS/email copy, and sends it after approval. Go backend, Postgres, React UI.
 
-## Komutlar
+## Commands
 
-Yalnızca Docker gerekir.
+Only Docker is needed.
 
-- `make up`: uygulama, http://localhost:8088
-- `make test`: tüm testler (`make test-backend` ve `make test-web` ayrı ayrı da çalışır)
-- `make eval`: AI doğruluk ölçümü; `ANTHROPIC_API_KEY` varsa gerçek Claude'u çağırır ve ücretlidir
-- `make reset`: veritabanını siler; sonraki açılışta yeniden seed edilir
+- `make up`: the app, http://localhost:8088
+- `make test`: all tests (`make test-backend` and `make test-web` also run separately)
+- `make eval`: AI accuracy measurement; with `ANTHROPIC_API_KEY` set it calls the real Claude and costs money
+- `make reset`: deletes the database; it is seeded again on the next start
 
-Yerel araçlarla hızlı döngü: `cd backend && go test ./...` (`TEST_DATABASE_URL` yoksa veritabanı testleri atlanır), `cd web && npm run check`, `cd web && npm run dev` (çalışan `make up` API'sini kullanır).
+Fast loop with local tools: `cd backend && go test ./...` (database tests are skipped without `TEST_DATABASE_URL`), `cd web && npm run check`, `cd web && npm run dev` (uses the API of a running `make up`).
 
-## Yapı
+## Layout
 
 - `backend/cmd/`: `api`, `worker`, `mockprovider`, `eval`
-- `backend/internal/segment`: kural dili; doğrulama, SQL, Türkçe açıklama
-- `backend/internal/content`: kişiselleştirme, kanal limitleri, brief'e sadakat
-- `backend/internal/llm`: `Client` arayüzü; `Claude` ve `Mock`
-- `backend/internal/composer`: prompt'lar, model çıktısının ayrıştırılması, onarım
-- `backend/internal/campaign`: kampanya kaydı, kitle sorgusu, onay, izin
-- `backend/internal/delivery`: kuyruk, hız sınırı, retry, worker
-- `backend/internal/httpapi`: HTTP, SSE, metrikler
-- `backend/internal/eval`: senaryolar (`cases.json`) ve puanlama
-- `web/src`: arayüz; API tipleri `api.ts`, görsel kurallar `DESIGN.md`
+- `backend/internal/segment`: the rule language; validation, SQL, plain-English description
+- `backend/internal/content`: personalization, channel limits, faithfulness to the brief
+- `backend/internal/llm`: the `Client` interface; `Claude` and `Mock`
+- `backend/internal/composer`: prompts, parsing of model output, repair
+- `backend/internal/campaign`: campaign storage, audience query, approval, consent
+- `backend/internal/delivery`: queue, rate limit, retry, worker
+- `backend/internal/httpapi`: HTTP, SSE, metrics
+- `backend/internal/eval`: cases (`cases.json`) and scoring
+- `web/src`: UI; API types in `api.ts`, visual rules in `DESIGN.md`
 
-## Bozulmaması gereken kurallar
+## Rules that must not break
 
-- Model çıktısı güvenilmez. SQL yalnızca `segment.Rule.Compile` üretir ve her değer bind parametresidir.
-- İzin filtresi modele bırakılmaz: `Approve` alıcı seçerken, `Queue.Begin` her istekten hemen önce uygular.
-- Sağlayıcıya giden her istek sırasıyla `Limiter.Reserve`, `Queue.Begin`, `Slot.Expired` adımlarından geçer.
-- `messages.id` sağlayıcıya giden idempotency anahtarıdır; tekrar denemede değişmez.
-- `Provider.Send` içindeki `req.GetBody = nil` kaldırılmaz. Kaldırılırsa Go, kopan isteği hız sınırını atlayarak kendisi yineler.
-- Worker'ın mesaj güncellemeleri `lease` koşulu taşır.
-- Claude hata verirse mock'a düşülmez; hata gösterilir.
+- Model output is untrusted. Only `segment.Rule.Compile` produces SQL, and every value is a bind parameter.
+- The consent filter is never left to the model: `Approve` applies it when selecting recipients, `Queue.Begin` right before every request.
+- Every request to the provider goes through `Limiter.Reserve`, `Queue.Begin` and `Slot.Expired`, in that order.
+- `messages.id` is the idempotency key sent to the provider; it does not change on retry.
+- Do not remove `req.GetBody = nil` in `Provider.Send`. Without it Go resends a broken request by itself, bypassing the rate limit.
+- The worker's message updates carry the `lease` condition.
+- If Claude fails, do not fall back to the mock; show the error.
 
-## Değişiklik yaparken
+## When changing things
 
-- Yeni koşul tipi: `segment/conditions.go`, `Condition.UnmarshalJSON`, `segment/schema.go`, `composer/prompts.go` ve `eval/cases.json` birlikte değişir.
-- Metin kuralları `content/content.go` ile `web/src/text.ts` içinde aynı olmalı; backend'inki belirleyicidir.
-- Şema değişikliği yeni bir `db/migrations/NNN_*.sql` dosyasıdır; uygulanmış dosya değiştirilmez.
-- Kullanıcıya görünen metinler Türkçe, kod ve yorumlar İngilizce.
+- A new condition type changes `segment/conditions.go`, `Condition.UnmarshalJSON`, `segment/schema.go`, `composer/prompts.go` and `eval/cases.json` together.
+- The text rules in `content/content.go` and `web/src/text.ts` must match; the backend's are authoritative.
+- A schema change is a new `db/migrations/NNN_*.sql` file; applied files are never edited.
+- User-facing text, code, comments and documents are in English. City names and people's names keep their Turkish spelling, except Istanbul and Izmir.

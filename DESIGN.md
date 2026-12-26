@@ -1,24 +1,24 @@
-# Görsel sistem
+# Visual system
 
-Font ve renkler insiderone.com'un yüklenen sayfasından okundu (hesaplanmış stiller, Aralık 2026). Logo kullanılmaz.
+Fonts and colours were read from the loaded page of insiderone.com (computed styles, December 2026). The logo is not used.
 
-| Rol | Değer | Kaynak |
+| Role | Value | Source |
 |---|---|---|
-| Başlık | Red Hat Display | site başlıkları |
-| Metin | Figtree | site gövde metni |
-| Mürekkep | `#261A28` | site metin rengi |
-| Zemin | `#EFEBE4` | site açık zemini |
-| Yüzey | `#FAFAFA` | site kart ve buton zemini |
-| Gece | `#18181B` | site koyu zemini |
-| Kırmızı | `#F4482B`, `#FF6126`, `#E92E2F` | site vurgusu ve gradyanı |
-| Mint | `#50E9C3` | site ikincil vurgusu |
+| Headings | Red Hat Display | site headings |
+| Text | Figtree | site body text |
+| Ink | `#261A28` | site text colour |
+| Ground | `#EFEBE4` | site light background |
+| Surface | `#FAFAFA` | site card and button background |
+| Night | `#18181B` | site dark background |
+| Red | `#F4482B`, `#FF6126`, `#E92E2F` | site accent and gradient |
+| Mint | `#50E9C3` | site secondary accent |
 
-## Kurallar
+## Rules
 
-- Beyaz yazı markanın turuncusunda 3.0:1 kontrastta kalır. Bu yüzden CTA aynı gradyanın koyusudur (`#D93A1C` → `#C9252B`, en az 4.5:1). Metin kırmızısı `#C4311A`.
-- Kırmızı gradyan yalnızca ana eylemde ve giriş ekranının zemininde kullanılır.
-- Koyu yüzey geri dönüşü olmayan anı işaretler: onay çubuğu ve gönderim paneli.
-- Mint yalnızca koyu zeminde "gönderildi" anlamına gelir. Açık zeminde karşılığı `#17A684`.
-- Durum yalnızca renkle anlatılmaz; yanında adı ve sayısı bulunur.
-- Hareket yalnızca durum bildirir ve `prefers-reduced-motion` ile kapanır.
-- Fontlar npm paketinden gelir, dış istek yapılmaz.
+- White text on the brand orange only reaches 3.0:1 contrast, so the CTA is a darker version of the same gradient (`#D93A1C` → `#C9252B`, at least 4.5:1). Red text is `#C4311A`.
+- The red gradient is used only for the main action and the background of the start screen.
+- Dark surfaces mark the point of no return: the approval bar and the delivery panel.
+- Mint means "sent", and only on dark backgrounds. Its counterpart on light ones is `#17A684`.
+- Status is never shown by colour alone; its name and count are next to it.
+- Motion only communicates state and is turned off by `prefers-reduced-motion`.
+- Fonts come from an npm package; there are no external requests.

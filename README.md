@@ -1,6 +1,6 @@
 # Campaign Composer
 
-Turns a campaign request that a marketer writes in natural language into a target audience and SMS/email copy, puts it up for approval, sends it and shows the result live. The recipients and the provider are fake; no real person is ever messaged.
+Turns a campaign request that a marketer writes in natural language into a target audience and SMS/email copy, puts it up for approval, sends it and shows the result live. The interface and the briefs work in English and Turkish. The recipients and the provider are fake; no real person is ever messaged.
 
 ## Setup
 
@@ -13,6 +13,8 @@ docker compose up --build
 Then open http://localhost:8088. No `.env` is needed: without an API key the app runs on a mock LLM and says so in the top bar. The first start creates 5,000 fake users. If the port is taken: `WEB_PORT=9000 docker compose up --build`.
 
 To use the real Claude, copy `.env.example` to `.env` and fill in `ANTHROPIC_API_KEY`. The default model, `claude-opus-5-6`, requires 30-day data retention at Anthropic. If your organization uses zero data retention, set `ANTHROPIC_MODEL=claude-opus-5-5`.
+
+The `TR | EN` switch in the top bar changes the interface; the first visit follows the browser. The language of the messages follows the brief.
 
 `docker compose down` stops the app; `make reset` also deletes the database.
 
@@ -35,6 +37,7 @@ Main scenarios:
 | `Retry-After` as seconds and as an HTTP date | `delivery/Test429PausesTheChannelAndKeepsTheBudget` |
 | 10 approvals at the same time | `campaign/TestConcurrentApprovalsQueueOnce` |
 | Anything outside the rule language is rejected | `segment/TestParseRejectsAnythingOutsideTheLanguage` |
+| Interface and copy languages are independent | `httpapi/TestLanguages` |
 | Full flow over HTTP, from brief to delivery | `httpapi/TestWholeFlow` |
 
 ## Architecture
@@ -73,7 +76,9 @@ One campaign was sent to all 5,000 users on a running Compose setup (7,459 messa
 ## Limitations
 
 - **Not tried with the real Claude API.** No API key was available during development. The client was tested against a server that imitates the streaming format of the Messages API. `make eval` is ready to run with the real model, but its score is unknown.
-- The mock LLM is rule-based and recognizes a limited set of **English** patterns; it does not understand Turkish briefs. It passes 15 of the 18 eval cases and cannot handle briefs that contain "or", ask for another language or are deceptive. This score says nothing about the accuracy of the real model.
+- The mock LLM is rule-based and recognizes a limited set of English and Turkish patterns. It passes 31 of the 36 eval cases and cannot handle briefs that contain "or", ask for a third language or are deceptive. This score says nothing about the accuracy of the real model.
+- The copy languages the app knows are English and Turkish. The real model can write in another language if the brief asks, but a missing name is then filled with the English "valued customer".
+- Text written by the AI (its questions and notes) stays in the language it was written in when the switch is used.
 - The audience rule cannot be edited directly in the UI; the brief is changed and prepared again, which creates a new campaign.
 - A send that has started cannot be stopped.
 - There is no authentication, authorization or request quota. The port is published on `127.0.0.1` only.
@@ -82,4 +87,4 @@ One campaign was sent to all 5,000 users on a running Compose setup (7,459 messa
 - Approval loads all recipients into memory. That is fine for tens of thousands of people; millions would need batching.
 - Seed dates are relative to the first start. Weeks later the "last 30 days" audiences shrink; `make reset` renews them.
 - UI tests run on jsdom. Browser checks were done by hand during development and are not part of `make test`.
-- The bonus items (scheduling, A/B, content by language, CI) were not done.
+- The bonus items (scheduling, A/B, content by each recipient's language, CI) were not done.

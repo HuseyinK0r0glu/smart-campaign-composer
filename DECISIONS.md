@@ -27,9 +27,9 @@ Each section gives the decision, the reason and the alternative that was rejecte
 2. The model has no tools and its output is a closed rule language. Even if it is fooled, the worst it can do is propose the wrong audience or copy.
 3. The consent filter, the limits and approval are outside the model.
 4. A link that is not in the brief blocks approval, in the backend too. A number that is not in the brief shows as a warning.
-5. A person makes the final decision, and the rule is shown in plain English.
+5. A person makes the final decision, and the rule is shown in plain language.
 
-**Accuracy is measured by the people a rule selects, not by its text.** The eval runs the expected and the produced rule on the same database and computes precision and recall. Two rules that spell the same audience differently score the same. The 18 cases include vague and deceptive briefs and ones with injection.
+**Accuracy is measured by the people a rule selects, not by its text.** The eval runs the expected and the produced rule on the same database and computes precision and recall. Two rules that spell the same audience differently score the same. The cases, in English and Turkish, include vague and deceptive briefs and ones with injection.
 
 **The mock LLM produces raw JSON behind the same interface.** Parsing, validation and streaming code are the same in both modes. When Claude fails there is no fallback to the mock, because the user would not notice that the text did not come from the real model.
 
@@ -37,7 +37,7 @@ Each section gives the decision, the reason and the alternative that was rejecte
 
 ## Content
 
-**The 160-character limit applies after personalization.** `{{first_name}}` is 14 characters, "Abdurrahman" is 11. The check uses the longest value in the audience and is repeated with the real recipients at approval. People without a name get "valued customer", which is counted too.
+**The 160-character limit applies after personalization.** `{{first_name}}` is 14 characters, "Abdurrahman" is 11. The check uses the longest value in the audience and is repeated with the real recipients at approval. People without a name get "valued customer" ("değerli müşterimiz" in Turkish copy), which is counted too.
 
 **A warning about SMS parts.** Letters such as ş, ğ and ı, which Turkish names contain, switch an SMS to UCS-2 and cut a part to 70 characters. The case sets the limit at 160 characters, so this is not blocked; the number of parts is shown.
 
@@ -69,4 +69,12 @@ Each section gives the decision, the reason and the alternative that was rejecte
 
 **Approval is two steps in the same bar instead of a modal.** The second step states the number of messages and that it cannot be undone.
 
-**English throughout.** The project was first written in Turkish and then translated. Prompts, mock, eval cases and UI changed together, so the mock now reads English briefs only. The real model is told to write English copy unless the brief asks for another language.
+## Languages
+
+**The interface language and the language of the copy are separate.** A marketer can read the app in English and send a campaign in Turkish. The switch decides labels, errors, the audience description and the AI's questions. The copy follows the brief, unless the brief asks for another language. The name fallback ("valued customer" / "değerli müşterimiz") and city spelling follow the copy, because recipients see them.
+
+**English text is the key, Turkish is a catalogue.** Two languages do not justify a translation library. A test parses the source and fails if a backend text has no Turkish or takes different arguments; in the web, the type checker compares the two dictionaries.
+
+**The language travels in `Accept-Language`.** The backend keeps no language per user. Delivery errors are stored as codes and worded on display. The exception is text written by the AI, and the reason a campaign could not be prepared: those are stored in the language of that moment and do not change with the switch.
+
+**One prompt in English for both languages.** Two translated prompts would drift apart. Expressions that differ are spelled out: "over 30" starts at 31, the Turkish "30 yaş üstü" at 30.

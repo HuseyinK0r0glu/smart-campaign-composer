@@ -1,25 +1,27 @@
 // Client-side mirror of the backend's personalization and length rules, for
 // instant feedback while typing. The backend checks again on save and approval.
 import type { Channel, MessageStatus, Vars } from './api'
+import { getLang, t, type Lang } from './i18n'
 
 export const LIMITS = { sms_body: 160, email_subject: 80, email_body: 5000 } as const
-export const NAME_FALLBACK = 'valued customer'
-export const VARIABLES = [
-  { key: 'first_name', label: 'First name' },
-  { key: 'last_name', label: 'Last name' },
-  { key: 'city', label: 'City' },
-] as const
+export const nameFallback = (copy: Lang) => (copy === 'tr' ? 'değerli müşterimiz' : 'valued customer')
+export const VARIABLES = ['first_name', 'last_name', 'city'] as const
 
-export function render(template: string, vars: Vars): string {
+// The backend stores the English form of the two names that differ.
+const turkishCity: Record<string, string> = { Istanbul: 'İstanbul', Izmir: 'İzmir' }
+
+/** Fills in the placeholders of a message written in the language `copy`. */
+export function render(template: string, vars: Vars, copy: Lang): string {
   return template.replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (raw, name: string) => {
-    if (name === 'first_name') return vars.first_name.trim() || NAME_FALLBACK
-    if (name === 'last_name' || name === 'city') return vars[name]
+    if (name === 'first_name') return vars.first_name.trim() || nameFallback(copy)
+    if (name === 'last_name') return vars.last_name
+    if (name === 'city') return (copy === 'tr' && turkishCity[vars.city]) || vars.city
     return raw
   })
 }
 
 /** Length in characters after the longest personalization in the audience. */
-export const longestLength = (template: string, longest: Vars) => [...render(template, longest).normalize('NFC')].length
+export const longestLength = (template: string, longest: Vars, copy: Lang) => [...render(template, longest, copy).normalize('NFC')].length
 
 // The GSM 03.38 basic set. Any other character, such as ş, ğ, ı or İ, switches
 // the whole message to UCS-2 and cuts a part from 160 to 70 characters.
@@ -32,21 +34,19 @@ export function smsParts(text: string): number {
   return length <= single ? 1 : Math.ceil(length / multi)
 }
 
-export const channelName: Record<Channel, string> = { sms: 'SMS', email: 'Email' }
+export const channelName = (ch: Channel) => (ch === 'sms' ? 'SMS' : t().email)
 
 /** Message statuses in display order. */
-export const messageStatuses: { key: MessageStatus; label: string }[] = [
-  { key: 'sent', label: 'Sent' },
-  { key: 'sending', label: 'Sending' },
-  { key: 'retrying', label: 'Will retry' },
-  { key: 'queued', label: 'Queued' },
-  { key: 'skipped', label: 'Consent withdrawn' },
-  { key: 'failed', label: 'Failed' },
-  { key: 'unknown', label: 'Unknown' },
-]
+export const messageStatuses: MessageStatus[] = ['sent', 'sending', 'retrying', 'queued', 'skipped', 'failed', 'unknown']
 
-const numbers = new Intl.NumberFormat('en-GB')
-export const num = (n: number) => numbers.format(n)
+/** Words an error code of a message, such as "http_503" or "no_answer unconfirmed". */
+export function messageError(code: string): string {
+  const { http, ...errors } = t().errors
+  if (!/^[a-z0-9_]+( unconfirmed)?$/.test(code)) return code // written before there were codes
+  return code.split(' ').map((c) => (c.startsWith('http_') ? `${http} ${c.slice(5)}` : (errors[c as keyof typeof errors] ?? c))).join('; ')
+}
 
-const dates = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
-export const when = (iso: string) => dates.format(new Date(iso))
+const locale = () => (getLang() === 'tr' ? 'tr-TR' : 'en-GB')
+export const num = (n: number) => n.toLocaleString(locale())
+export const when = (iso: string) =>
+  new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })

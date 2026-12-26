@@ -67,6 +67,10 @@ button:disabled { cursor: not-allowed; }
 .topbar nav a:hover, .topbar nav a.active { color: var(--sand); }
 .topbar nav a.active { box-shadow: 0 2px 0 var(--red); }
 .model { margin-left: auto; font-size: 0.8125rem; color: #b8b1ab; }
+.language { display: flex; border: 1px solid #4a4a50; border-radius: 999px; padding: 2px; }
+.language button { border: 0; background: none; color: #b8b1ab; font: 600 0.75rem var(--body); min-width: 36px; height: 26px; border-radius: 999px; cursor: pointer; transition: color 0.18s; }
+.language button:hover { color: var(--sand); }
+.language button[aria-pressed='true'] { background: var(--sand); color: var(--ink); }
 
 /* New campaign */
 .hero { min-height: calc(100dvh - 60px); background: radial-gradient(90% 75% at 100% 0%, #ff6126 0%, #e92e2f 26%, #7c1a24 48%, transparent 76%), var(--night); color: var(--sand); padding: clamp(2.5rem, 9vh, 6.5rem) clamp(1rem, 4vw, 3rem) 3rem; }
@@ -235,7 +239,8 @@ tbody tr { border-top: 1px solid var(--sand-line); }
 }
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; height: auto; min-height: 60px; gap: 0.25rem 1.25rem; padding-block: 0.75rem; }
-  .model { width: 100%; margin: 0; }
+  .model { order: 1; width: 100%; margin: 0; }
+  .language { margin-left: auto; }
   .editor, .channels-2 { grid-template-columns: minmax(0, 1fr); }
   .campaigns a { grid-template-columns: minmax(0, 1fr); }
   .campaign-meta { flex-wrap: wrap; gap: 0.25rem 1rem; }

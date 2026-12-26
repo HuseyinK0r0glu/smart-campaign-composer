@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { api, type Campaign } from '../api'
 import { AudiencePanel } from '../components/AudiencePanel'
@@ -9,6 +9,7 @@ import { Review } from '../components/Review'
 import { Status } from '../components/Status'
 import { useCompose } from '../compose'
 import { when } from '../text'
+import { useLang, useT } from '../i18n'
 
 export function CampaignPage() {
   const { id = '' } = useParams()
@@ -16,6 +17,8 @@ export function CampaignPage() {
 }
 
 function CampaignView({ id }: { id: string }) {
+  const t = useT()
+  const lang = useLang()
   const { live: any } = useCompose()
   const live = any?.id === id ? any : undefined
   const streaming = !!live && !live.result && !live.lost
@@ -38,11 +41,20 @@ function CampaignView({ id }: { id: string }) {
     return () => clearInterval(t)
   }, [streaming, campaign, waiting, load])
 
+  // The backend words the rule and the problems, so a language change reloads
+  // them. Edits in progress live in Review and are not touched.
+  const shown = useRef(lang)
+  useEffect(() => {
+    if (streaming || shown.current === lang) return
+    shown.current = lang
+    load()
+  }, [lang, streaming, load])
+
   if (error && !campaign) {
-    return <div className="page"><h1>The campaign could not be opened</h1><div className="notice bad" role="alert"><p>{error}</p><button className="secondary" onClick={load}>Try again</button></div></div>
+    return <div className="page"><h1>{t.cannotOpen}</h1><div className="notice bad" role="alert"><p>{error}</p><button className="secondary" onClick={load}>{t.tryAgain}</button></div></div>
   }
   const brief = campaign?.brief ?? live?.brief
-  if (!brief) return <div className="page"><div className="skeleton rows" aria-label="Loading" /></div>
+  if (!brief) return <div className="page"><div className="skeleton rows" aria-label={t.loading} /></div>
 
   const status = campaign?.status ?? 'composing'
   const rule = campaign?.rule_text ?? live?.ruleText
@@ -60,7 +72,7 @@ function CampaignView({ id }: { id: string }) {
       {status === 'needs_input' || status === 'failed' ? (
         <section className="again">
           <div className={status === 'failed' ? 'notice bad' : 'notice'} role="status"><p>{campaign?.message}</p></div>
-          <BriefForm initial={brief} label="Edit the brief" submit="Prepare again" />
+          <BriefForm initial={brief} label={t.editBrief} submit={t.prepareAgain} />
         </section>
       ) : (
         <div className="workspace">

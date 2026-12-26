@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Campaign, type Channel, type Content, type Field, type Vars } from '../api'
-import { channelName, LIMITS, longestLength, NAME_FALLBACK, num, smsParts, render, VARIABLES } from '../text'
+import { channelName, LIMITS, longestLength, nameFallback, num, smsParts, render, VARIABLES } from '../text'
 import { EmailPreview, SmsPreview } from './Preview'
+import { useT } from '../i18n'
 
 const SAVE_DELAY = 700
 const ALL: Channel[] = ['sms', 'email']
 type Edit = { channels: Channel[]; content: Content }
 
 export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (c: Campaign) => void }) {
+  const t = useT()
   const [edit, setEdit] = useState<Edit>({ channels: campaign.channels, content: campaign.content })
   const [dirty, setDirty] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -15,6 +17,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
   const [error, setError] = useState<{ text: string; stale?: boolean }>()
   const [person, setPerson] = useState(0)
 
+  const copy = campaign.analysis?.language ?? 'en'
   const audience = campaign.audience!
   const people: Vars[] = audience.sample?.length ? audience.sample : [audience.longest]
   const vars = people[person] ?? people[0]!
@@ -82,6 +85,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
     setConfirming(false)
   }
 
+  const parts = smsParts(render(edit.content.sms_body, audience.longest, copy))
   const uses = (ch: Channel) => edit.channels.includes(ch)
   const reach: Record<Channel, number> = { sms: uses('sms') ? audience.sms : 0, email: uses('email') ? audience.email : 0 }
   const total = reach.sms + reach.email
@@ -91,66 +95,66 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
   return (
     <>
       <div className="stage-head">
-        <h2>Messages</h2>
+        <h2>{t.messages}</h2>
         <label className="person">
-          Preview as
+          {t.previewAs}
           <select value={person} onChange={(e) => setPerson(+e.target.value)}>
-            {people.map((p, i) => <option key={i} value={i}>{p.first_name ? `${p.first_name} ${p.last_name}` : 'User without a name'}</option>)}
+            {people.map((p, i) => <option key={i} value={i}>{p.first_name ? `${p.first_name} ${p.last_name}` : t.nameless}</option>)}
           </select>
         </label>
       </div>
 
       {ALL.map((ch) => (
-        <section className="channel" key={ch} aria-label={channelName[ch]}>
+        <section className="channel" key={ch} aria-label={channelName(ch)}>
           <label className="channel-toggle">
             <input type="checkbox" role="switch" checked={uses(ch)} disabled={sending || (uses(ch) && edit.channels.length === 1)} onChange={() => toggle(ch)} />
-            <h3>{channelName[ch]}</h3>
-            <span>{uses(ch) ? `To ${num(reach[ch])} people` : 'Will not be sent'}</span>
+            <h3>{channelName(ch)}</h3>
+            <span>{uses(ch) ? t.toPeople(num(reach[ch])) : t.notSent}</span>
           </label>
           {uses(ch) && (
             <div className="editor">
               <div className="fields">
                 {ch === 'sms' ? (
-                  <TextField {...field} name="sms_body" label="SMS text" rows={5} extra={
-                    smsParts(render(edit.content.sms_body, audience.longest)) > 1
-                      ? `Carriers may bill this as ${smsParts(render(edit.content.sms_body, audience.longest))} parts because of its length or non-GSM characters such as ş and ğ, which names can contain.` : undefined} />
+                  <TextField {...field} name="sms_body" label={t.smsText} rows={5} extra={
+                    parts > 1
+                      ? t.parts(parts) : undefined} />
                 ) : (
                   <>
-                    <TextField {...field} name="email_subject" label="Subject" rows={1} />
-                    <TextField {...field} name="email_body" label="Body" rows={9} />
+                    <TextField {...field} name="email_subject" label={t.subject} rows={1} />
+                    <TextField {...field} name="email_body" label={t.body} rows={9} />
                   </>
                 )}
               </div>
-              <div className="preview" aria-label={`${channelName[ch]} preview`}>
-                {ch === 'sms' ? <SmsPreview text={edit.content.sms_body} vars={vars} /> : <EmailPreview content={edit.content} vars={vars} />}
+              <div className="preview" aria-label={t.previewOf(channelName(ch))}>
+                {ch === 'sms' ? <SmsPreview text={edit.content.sms_body} vars={vars} copy={copy} /> : <EmailPreview content={edit.content} vars={vars} copy={copy} />}
               </div>
             </div>
           )}
         </section>
       ))}
 
-      <div className="approve" role="region" aria-label="Approval">
+      <div className="approve" role="region" aria-label={t.approval}>
         <div aria-live="polite">
           {error ? (
-            <p className="error">{error.text} {error.stale && <button className="link" onClick={() => location.reload()}>Refresh the page</button>}</p>
+            <p className="error">{error.text} {error.stale && <button className="link" onClick={() => location.reload()}>{t.refresh}</button>}</p>
           ) : confirming ? (
-            <p><strong>{num(total)} messages will start sending immediately.</strong> This cannot be undone.</p>
+            <p><strong>{t.confirm(num(total))}</strong> {t.noUndo}</p>
           ) : blocked ? (
-            <p>Fix the marked problems before approving.</p>
+            <p>{t.fixFirst}</p>
           ) : total === 0 ? (
-            <p>Nobody has consented to the selected channel.</p>
+            <p>{t.nobody}</p>
           ) : (
-            <p><strong>{num(total)} messages</strong>{ALL.filter(uses).map((ch) => ` · ${num(reach[ch])} ${channelName[ch]}`).join('')}
-              <span className="saved">{dirty ? 'Saving…' : campaign.version > 1 ? 'Changes saved' : ''}</span></p>
+            <p><strong>{t.count(num(total))}</strong>{ALL.filter(uses).map((ch) => ` · ${num(reach[ch])} ${channelName(ch)}`).join('')}
+              <span className="saved">{dirty ? t.saving : campaign.version > 1 ? t.saved : ''}</span></p>
           )}
         </div>
         {confirming ? (
           <div className="actions">
-            <button className="secondary" onClick={() => setConfirming(false)} disabled={sending}>Cancel</button>
-            <button className="primary" onClick={approve} disabled={sending} autoFocus>{sending ? 'Starting…' : `Send ${num(total)} messages`}</button>
+            <button className="secondary" onClick={() => setConfirming(false)} disabled={sending}>{t.cancel}</button>
+            <button className="primary" onClick={approve} disabled={sending} autoFocus>{sending ? t.starting : t.send(num(total))}</button>
           </div>
         ) : (
-          <button className="primary" onClick={() => setConfirming(true)} disabled={blocked || total === 0}>Approve and send</button>
+          <button className="primary" onClick={() => setConfirming(true)} disabled={blocked || total === 0}>{t.approve}</button>
         )}
       </div>
     </>
@@ -163,12 +167,14 @@ type FieldProps = {
 }
 
 function TextField({ name, label, rows, extra, edit, longest, campaign, disabled, onChange }: FieldProps) {
+  const t = useT()
   const box = useRef<HTMLTextAreaElement>(null)
+  const copy = campaign.analysis?.language ?? 'en'
   const value = edit.content[name]
-  const length = longestLength(value, longest)
+  const length = longestLength(value, longest, copy)
   const over = length > LIMITS[name]
   const issues = campaign.content[name] === value ? campaign.issues.filter((i) => i.field === name) : []
-  const personalized = render(value, longest) !== value
+  const personalized = render(value, longest, copy) !== value
 
   function insert(variable: string) {
     const el = box.current!
@@ -189,13 +195,13 @@ function TextField({ name, label, rows, extra, edit, longest, campaign, disabled
         onChange={(e) => onChange(name, name === 'email_subject' ? e.target.value.replace(/\n/g, ' ') : e.target.value)}
       />
       <div className="insert">
-        <span>Insert:</span>
-        {VARIABLES.map((v) => <button type="button" key={v.key} disabled={disabled} onClick={() => insert(v.key)} aria-label={`Insert ${v.label} into ${label}`}>{v.label}</button>)}
+        <span>{t.insert}</span>
+        {VARIABLES.map((v) => <button type="button" key={v} disabled={disabled} onClick={() => insert(v)} aria-label={t.insertInto(t.variables[v], label)}>{t.variables[v]}</button>)}
       </div>
       <div id={`${name}-help`} className="help">
         {issues.map((i) => <p key={i.message} className={i.blocking ? 'error' : 'warn'}>{i.message}</p>)}
-        {over && issues.length === 0 && <p className="error">{num(length - LIMITS[name])} characters over the limit.</p>}
-        {personalized && name !== 'email_body' && <p>Length is counted with the longest value in the audience{longest.first_name === NAME_FALLBACK ? ` (people without a name get “${NAME_FALLBACK}”)` : ''}.</p>}
+        {over && issues.length === 0 && <p className="error">{t.over(num(length - LIMITS[name]))}</p>}
+        {personalized && name !== 'email_body' && <p>{t.longest}{longest.first_name === nameFallback(copy) ? t.fallback(nameFallback(copy)) : ''}.</p>}
         {extra && <p>{extra}</p>}
       </div>
     </div>

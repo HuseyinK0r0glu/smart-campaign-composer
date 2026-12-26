@@ -1,4 +1,5 @@
 // Types and calls for the backend API.
+import { getLang, t, type Lang } from './i18n'
 
 export type Channel = 'sms' | 'email'
 export type CampaignStatus = 'composing' | 'draft' | 'needs_input' | 'failed' | 'sending' | 'completed'
@@ -9,7 +10,7 @@ export type Vars = { first_name: string; last_name: string; city: string }
 
 export type Issue = { field: Field; message: string; blocking: boolean }
 export type Audience = { matched: number; sms: number; email: number; none: number; longest: Vars; sample: Vars[] | null }
-export type Analysis = { offer: string; tone: string; notes: string[] | null }
+export type Analysis = { language?: Lang; offer: string; tone: string; notes: string[] | null }
 
 export type Campaign = {
   id: string
@@ -57,22 +58,20 @@ export class ApiError extends Error {
   }
 }
 
-const offline = 'Could not reach the server. Check your connection and try again.'
-
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: { 'Accept-Language': getLang(), ...(body === undefined ? undefined : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
-    throw new ApiError(offline, 0)
+    throw new ApiError(t().offline, 0)
   }
   if (!res.ok) {
     const e = (await res.json().catch(() => null)) as { error?: string; issues?: Issue[] } | null
-    throw new ApiError(e?.error ?? 'Something went wrong, try again.', res.status, e?.issues)
+    throw new ApiError(e?.error ?? t().unexpected, res.status, e?.issues)
   }
   return res
 }
@@ -103,7 +102,7 @@ export type ComposeEvent =
 /** Creates a campaign and reports the AI's work as it streams in. */
 export async function compose(brief: string, on: (e: ComposeEvent) => void): Promise<void> {
   const res = await request('POST', '/api/campaigns', { brief })
-  if (!res.body) throw new ApiError(offline, 0)
+  if (!res.body) throw new ApiError(t().offline, 0)
   const parse = sseParser((event, data) => on({ event, data: JSON.parse(data) } as ComposeEvent))
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   try {
@@ -113,7 +112,7 @@ export async function compose(brief: string, on: (e: ComposeEvent) => void): Pro
       parse(value)
     }
   } catch {
-    throw new ApiError(offline, 0)
+    throw new ApiError(t().offline, 0)
   }
 }
 

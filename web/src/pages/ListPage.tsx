@@ -3,8 +3,10 @@ import { Link } from 'react-router'
 import { api, type Summary } from '../api'
 import { Status } from '../components/Status'
 import { num, when } from '../text'
+import { useT } from '../i18n'
 
 export function ListPage() {
+  const t = useT()
   const [list, setList] = useState<Summary[]>()
   const [error, setError] = useState('')
   const load = () => {
@@ -14,11 +16,11 @@ export function ListPage() {
   useEffect(load, [])
   return (
     <div className="page">
-      <h1>Campaigns</h1>
-      {error && <div className="notice bad" role="alert"><p>{error}</p><button className="secondary" onClick={load}>Try again</button></div>}
-      {!list && !error && <div className="skeleton rows" aria-label="Loading" />}
+      <h1>{t.campaigns}</h1>
+      {error && <div className="notice bad" role="alert"><p>{error}</p><button className="secondary" onClick={load}>{t.tryAgain}</button></div>}
+      {!list && !error && <div className="skeleton rows" aria-label={t.loading} />}
       {list?.length === 0 && (
-        <div className="notice"><p>No campaigns yet. Your first one will appear here once you write a brief.</p><Link to="/" className="secondary">New campaign</Link></div>
+        <div className="notice"><p>{t.noCampaigns}</p><Link to="/" className="secondary">{t.newCampaign}</Link></div>
       )}
       {!!list?.length && (
         <ul className="campaigns">
@@ -28,7 +30,7 @@ export function ListPage() {
                 <span className="campaign-brief">{c.brief}</span>
                 <span className="campaign-meta">
                   <Status value={c.status} />
-                  {c.total > 0 && <span>{num(c.sent)} / {num(c.total)} sent</span>}
+                  {c.total > 0 && <span>{t.sentOf(num(c.sent), num(c.total))}</span>}
                   <time dateTime={c.created_at}>{when(c.created_at)}</time>
                 </span>
               </Link>

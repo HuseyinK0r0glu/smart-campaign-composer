@@ -4,19 +4,16 @@ import { messageStatuses, channelName, num } from '../text'
 import { DotField } from './DotField'
 import { RateChart } from './RateChart'
 import { Recipients } from './Recipients'
+import { useT } from '../i18n'
 
 const ALWAYS: MessageStatus[] = ['sent', 'queued']
 
-const problemText = {
-  throttled: '“slow down” (429) responses; sending waited as long as the provider asked',
-  error: 'provider errors',
-  no_answer: 'connections dropped before an answer; retried with the same key',
-  rejected: 'requests rejected by the provider',
-} as const
+const problemKeys = ['throttled', 'error', 'no_answer', 'rejected'] as const
 
 const sum = (o: Partial<Record<string, number>> = {}) => Object.values(o).reduce<number>((a, b) => a + (b ?? 0), 0)
 
 export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinished: () => void }) {
+  const t = useT()
   const [p, setP] = useState<Progress>()
   const [online, setOnline] = useState(true)
   const finished = useRef(onFinished)
@@ -38,31 +35,31 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
     return () => source.close()
   }, [campaign.id, wasSending])
 
-  if (!p) return <div className="delivery"><div className="skeleton lines tall" aria-label="Loading" /></div>
+  if (!p) return <div className="delivery"><div className="skeleton lines tall" aria-label={t.loading} /></div>
 
   const channels = campaign.channels
   const total = channels.reduce((a, ch) => a + sum(p.counts[ch]), 0)
   const sent = channels.reduce((a, ch) => a + (p.counts[ch]?.sent ?? 0), 0)
-  const problems = (Object.keys(problemText) as (keyof typeof problemText)[]).filter((k) => p.problems[k])
+  const problems = problemKeys.filter((k) => p.problems[k])
 
   return (
     <div className="delivery">
       <div className="field-panel">
         <h2 aria-live={p.status === 'sending' ? 'off' : 'polite'}>
-          {num(sent)} of {num(total)} messages sent
+          {t.progress(num(sent), num(total))}
         </h2>
-        {!online && <p className="offline" role="status">The live connection dropped and is reconnecting. Sending continues on the server.</p>}
+        {!online && <p className="offline" role="status">{t.reconnecting}</p>}
         <div className={`channels channels-${channels.length}`}>
           {channels.map((ch) => <ChannelProgress key={ch} channel={ch} p={p} />)}
         </div>
         {problems.length > 0 && (
-          <ul className="problems">{problems.map((k) => <li key={k}><strong>{num(p.problems[k]!)}</strong> {problemText[k]}</li>)}</ul>
+          <ul className="problems">{problems.map((k) => <li key={k}><strong>{num(p.problems[k]!)}</strong> {t.problems[k]}</li>)}</ul>
         )}
       </div>
       <details className="sent-content">
-        <summary>Approved content</summary>
+        <summary>{t.approved}</summary>
         {channels.includes('sms') && <><h3>SMS</h3><p>{campaign.content.sms_body}</p></>}
-        {channels.includes('email') && <><h3>Email</h3><p><strong>{campaign.content.email_subject}</strong></p><p>{campaign.content.email_body}</p></>}
+        {channels.includes('email') && <><h3>{t.email}</h3><p><strong>{campaign.content.email_subject}</strong></p><p>{campaign.content.email_body}</p></>}
       </details>
       <Recipients id={campaign.id} active={p.status === 'sending'} />
     </div>
@@ -70,15 +67,16 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
 }
 
 function ChannelProgress({ channel, p }: { channel: Channel; p: Progress }) {
+  const t = useT()
   const counts = p.counts[channel] ?? {}
-  const shown = messageStatuses.filter((s) => counts[s.key] || ALWAYS.includes(s.key))
+  const shown = messageStatuses.filter((s) => counts[s] || ALWAYS.includes(s))
   return (
-    <section aria-label={channelName[channel]}>
-      <h3>{channelName[channel]}</h3>
+    <section aria-label={channelName(channel)}>
+      <h3>{channelName(channel)}</h3>
       <DotField counts={counts} />
       <dl className="legend">
         {shown.map((s) => (
-          <div key={s.key} className={`k-${s.key}`}><dt>{s.label}</dt><dd>{num(counts[s.key] ?? 0)}</dd></div>
+          <div key={s} className={`k-${s}`}><dt>{t.messageStatus[s]}</dt><dd>{num(counts[s] ?? 0)}</dd></div>
         ))}
       </dl>
       <RateChart points={p.rate.map((r) => ({ at: r.at, n: r[channel] }))} />

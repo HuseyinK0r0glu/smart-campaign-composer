@@ -3,13 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import type { Campaign, Message, Progress } from './api'
+import { setLang } from './i18n'
 
 beforeAll(() => {
   window.scrollTo = () => undefined
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   HTMLCanvasElement.prototype.getContext = () => null
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); setLang('en'); vi.unstubAllGlobals() })
 
 const base: Campaign = {
   id: 'c1', brief: 'Izmir campaign', status: 'draft', llm: 'mock', message: '', analysis: { offer: '', tone: '', notes: [] },
@@ -88,4 +89,23 @@ test('an unknown campaign is reported', async () => {
   backend({})
   await open('/campaigns/x')
   await screen.findByText('Not found.')
+})
+
+test('switching the language reloads the texts but keeps unsaved edits', async () => {
+  const asked: string[] = []
+  backend({ 'GET /api/campaigns/c1': (init) => {
+    const lang = (init?.headers as Record<string, string>)['Accept-Language']!
+    asked.push(lang)
+    return Response.json({ ...base, rule_text: [[lang === 'tr' ? 'şehri İzmir olan' : 'lives in Izmir']] })
+  } })
+  await open('/campaigns/c1')
+  await screen.findByText('lives in Izmir')
+  await userEvent.type(screen.getByLabelText('SMS text'), '!')
+  await userEvent.click(screen.getByRole('button', { name: 'Türkçe' }))
+  await screen.findByText('şehri İzmir olan')
+  expect(screen.getByLabelText<HTMLTextAreaElement>('SMS metni').value).toBe('Hi!')
+  screen.getByRole('button', { name: 'Onayla ve gönder' })
+  expect(asked).toEqual(['en', 'tr'])
+  expect(document.documentElement.lang).toBe('tr')
+  expect(localStorage.getItem('lang')).toBe('tr')
 })

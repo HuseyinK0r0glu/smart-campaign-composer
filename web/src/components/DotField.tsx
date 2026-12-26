@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react'
 import type { MessageStatus } from '../api'
+import { useT } from '../i18n'
 
 const ORDER: MessageStatus[] = ['sent', 'skipped', 'failed', 'unknown', 'sending', 'retrying', 'queued']
 const MAX_DOTS = 1500
 
 /** One dot per message, coloured by status. Above MAX_DOTS a dot stands for several. */
 export function DotField({ counts }: { counts: Partial<Record<MessageStatus, number>> }) {
+  const t = useT()
   const canvas = useRef<HTMLCanvasElement>(null)
   const total = ORDER.reduce((a, k) => a + (counts[k] ?? 0), 0)
   const per = Math.max(1, Math.ceil(total / MAX_DOTS))
@@ -56,7 +58,7 @@ export function DotField({ counts }: { counts: Partial<Record<MessageStatus, num
   return (
     <>
       <canvas ref={canvas} className="dots" aria-hidden="true" />
-      <p className="scale">{per === 1 ? 'Each square is one message' : `Each square is ${per} messages`}</p>
+      <p className="scale">{t.square(per)}</p>
     </>
   )
 }

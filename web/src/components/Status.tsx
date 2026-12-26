@@ -1,8 +1,4 @@
 import type { CampaignStatus } from '../api'
+import { useT } from '../i18n'
 
-const names: Record<CampaignStatus, string> = {
-  composing: 'Preparing', draft: 'Awaiting approval', needs_input: 'Needs input',
-  failed: 'Could not prepare', sending: 'Sending', completed: 'Completed',
-}
-
-export const Status = ({ value }: { value: CampaignStatus }) => <span className={`status status-${value}`}>{names[value]}</span>
+export const Status = ({ value }: { value: CampaignStatus }) => <span className={`status status-${value}`}>{useT().status[value]}</span>

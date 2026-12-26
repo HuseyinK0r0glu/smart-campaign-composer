@@ -1,36 +1,38 @@
 import type { Analysis, Audience } from '../api'
 import { num } from '../text'
+import { useT } from '../i18n'
 
 type Props = { rule?: string[][]; audience?: Audience | null; analysis?: Analysis | null }
 
 export function AudiencePanel({ rule, audience, analysis }: Props) {
+  const t = useT()
   if (!rule) {
-    return <aside className="audience" aria-label="Audience"><h2>Audience</h2><div className="skeleton lines" /></aside>
+    return <aside className="audience" aria-label={t.audience}><h2>{t.audience}</h2><div className="skeleton lines" /></aside>
   }
   return (
-    <aside className="audience" aria-label="Audience">
-      <h2>Audience</h2>
-      {audience && <p className="matched"><strong>{num(audience.matched)}</strong> people matched</p>}
+    <aside className="audience" aria-label={t.audience}>
+      <h2>{t.audience}</h2>
+      {audience && <p className="matched"><strong>{num(audience.matched)}</strong> {t.matched}</p>}
       {rule.map((group, i) => (
         <div key={i}>
-          {i > 0 && <p className="or">or</p>}
+          {i > 0 && <p className="or">{t.or}</p>}
           <ul className="conditions">{group.map((c) => <li key={c}>{c}</li>)}</ul>
         </div>
       ))}
       {audience && (
         <>
-          <h3>Contact consent</h3>
+          <h3>{t.consent}</h3>
           <Reach label="SMS" n={audience.sms} of={audience.matched} />
-          <Reach label="Email" n={audience.email} of={audience.matched} />
+          <Reach label={t.email} n={audience.email} of={audience.matched} />
           <p className="hint">
-            Nobody is contacted on a channel they have not consented to.
-            {audience.none > 0 && ` Left out with no consent on either channel: ${num(audience.none)}.`}
+            {t.consentHint}
+            {audience.none > 0 && ` ${t.noConsent(num(audience.none))}`}
           </p>
         </>
       )}
       {!!analysis?.notes?.length && (
         <>
-          <h3>Notes from the AI</h3>
+          <h3>{t.notes}</h3>
           <ul className="notes">{analysis.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         </>
       )}

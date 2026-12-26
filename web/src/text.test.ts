@@ -1,19 +1,32 @@
 import { expect, test } from 'vitest'
 import { sseParser } from './api'
-import { longestLength, render, smsParts } from './text'
+import { setLang } from './i18n'
+import { longestLength, messageError, render, smsParts } from './text'
 
 const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'Izmir' }
 
 test('render matches the backend rules', () => {
-  expect(render('Hi {{first_name}} {{ last_name }}, {{city}}', vars)).toBe('Hi Ayşe Kaya, Izmir')
-  expect(render('{{first_name}}', { ...vars, first_name: ' ' })).toBe('valued customer')
-  expect(render('{{first_name}}', { ...vars, first_name: '{{city}}' })).toBe('{{city}}')
-  expect(render('{{phone}}', vars)).toBe('{{phone}}')
+  expect(render('Hi {{first_name}} {{ last_name }}, {{city}}', vars, 'en')).toBe('Hi Ayşe Kaya, Izmir')
+  expect(render('{{first_name}}', { ...vars, first_name: ' ' }, 'en')).toBe('valued customer')
+  expect(render('{{first_name}}', { ...vars, first_name: '{{city}}' }, 'en')).toBe('{{city}}')
+  expect(render('{{phone}}', vars, 'en')).toBe('{{phone}}')
+})
+
+test('Turkish copy uses the Turkish fallback and city names', () => {
+  expect(render('{{first_name}}, {{city}}', { ...vars, first_name: '' }, 'tr')).toBe('değerli müşterimiz, İzmir')
+})
+
+test('error codes are worded in the interface language', () => {
+  expect(messageError('http_503 unconfirmed')).toBe('The provider returned HTTP 503; delivery could not be confirmed')
+  setLang('tr')
+  expect(messageError('no_answer')).toBe('Sağlayıcıdan yanıt alınamadı')
+  setLang('en')
+  expect(messageError('Text from before')).toBe('Text from before')
 })
 
 test('length counts characters after personalization', () => {
-  expect(longestLength('{{first_name}}!', vars)).toBe(5)
-  expect(longestLength('s\u0327😀', vars)).toBe(2)
+  expect(longestLength('{{first_name}}!', vars, 'en')).toBe(5)
+  expect(longestLength('s\u0327😀', vars, 'en')).toBe(2)
 })
 
 test('sms parts', () => {

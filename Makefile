@@ -1,6 +1,6 @@
 COMPOSE_TEST = docker compose -f compose.test.yaml
 
-.PHONY: up down reset logs test test-backend test-web eval
+.PHONY: up down reset logs test test-backend test-web eval eval-subscription
 
 up: ## Start the app: http://localhost:8088
 	docker compose up --build
@@ -27,3 +27,6 @@ test-web:
 
 eval: ## Measure AI accuracy; uses the real Claude if ANTHROPIC_API_KEY is set
 	docker compose run --build --rm api eval
+
+eval-subscription: ## Measure with your own Claude subscription (needs Go and Claude Code); CASES=all, MODEL=opus
+	@./scripts/eval-subscription.sh

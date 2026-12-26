@@ -9,6 +9,7 @@ Only Docker is needed.
 - `make up`: the app, http://localhost:8088
 - `make test`: all tests (`make test-backend` and `make test-web` also run separately)
 - `make eval`: AI accuracy measurement; with `ANTHROPIC_API_KEY` set it calls the real Claude and costs money
+- `make eval-subscription`: the same on the developer's own Claude subscription, through Claude Code; never used by the app
 - `make reset`: deletes the database; it is seeded again on the next start
 
 Fast loop with local tools: `cd backend && go test ./...` (database tests are skipped without `TEST_DATABASE_URL`), `cd web && npm run check`, `cd web && npm run dev` (uses the API of a running `make up`).

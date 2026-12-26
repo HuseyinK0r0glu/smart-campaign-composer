@@ -25,6 +25,15 @@ make test   # all tests; only Docker is needed
 make eval   # AI accuracy measurement
 ```
 
+`make eval` needs API credit for the real Claude. To measure with your own Claude subscription instead, use Claude Code (Go must be installed too):
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-eval claude   # once: /login with your own account, then /exit
+make eval-subscription                    # 6 cases; CASES=all runs all 36, MODEL=opus changes the model
+```
+
+It uses a separate login folder, so another account in Claude Code is not touched. This is for a developer's own tests only; the app itself always needs an API key. It checks the prompts and the validation, not the API client in `llm/claude.go`.
+
 The first `make test` downloads and compiles dependencies, which can take a few minutes.
 
 Main scenarios:

@@ -78,7 +78,7 @@ func TestClaudeExplainsBadKey(t *testing.T) {
 	}))
 	defer srv.Close()
 	_, err := NewClaude("bad", "m", option.WithBaseURL(srv.URL)).Generate(context.Background(), Request{Schema: map[string]any{}}, nil)
-	if err == nil || !strings.Contains(err.Error(), "anahtarı geçersiz") {
+	if err == nil || !strings.Contains(err.Error(), "key is invalid") {
 		t.Fatalf("got %v", err)
 	}
 }

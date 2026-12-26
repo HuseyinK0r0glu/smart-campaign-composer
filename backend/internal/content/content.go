@@ -51,7 +51,7 @@ type Vars struct {
 }
 
 // NameFallback replaces a missing first name.
-const NameFallback = "değerli müşterimiz"
+const NameFallback = "valued customer"
 
 var (
 	placeholder = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
@@ -102,33 +102,33 @@ func Validate(d Draft, channels []string, longest Vars) []Issue {
 	}
 	check := func(field, label, text string, limit int) {
 		if text == "" {
-			add(field, "%s boş olamaz.", label)
+			add(field, "%s cannot be empty.", label)
 			return
 		}
 		for _, m := range placeholder.FindAllStringSubmatch(text, -1) {
 			if !slices.Contains(varNames, m[1]) {
-				add(field, "{{%s}} tanınmıyor. Kullanılabilenler: {{first_name}}, {{last_name}}, {{city}}.", m[1])
+				add(field, "{{%s}} is not recognised. Available: {{first_name}}, {{last_name}}, {{city}}.", m[1])
 			}
 		}
 		if rest := placeholder.ReplaceAllString(text, ""); strings.Contains(rest, "{{") || strings.Contains(rest, "}}") {
-			add(field, "Kapanmamış bir kişiselleştirme parantezi var.")
+			add(field, "A personalization bracket is not closed.")
 		}
 		if strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) {
-			add(field, "Görünmeyen kontrol karakteri içeriyor.")
+			add(field, "Contains an invisible control character.")
 		}
 		if n := utf8.RuneCountInString(Render(text, longest)); n > limit {
-			add(field, "En uzun isimle %d karakter oluyor; sınır %d.", n, limit)
+			add(field, "Comes to %d characters with the longest name; the limit is %d.", n, limit)
 		}
 	}
 	if slices.Contains(channels, SMS) {
-		check("sms_body", "SMS metni", d.SMSBody, MaxSMS)
+		check("sms_body", "The SMS text", d.SMSBody, MaxSMS)
 	}
 	if slices.Contains(channels, Email) {
-		check("email_subject", "E-posta konusu", d.EmailSubject, MaxSubject)
+		check("email_subject", "The email subject", d.EmailSubject, MaxSubject)
 		if strings.Contains(d.EmailSubject, "\n") {
-			add("email_subject", "E-posta konusu tek satır olmalı.")
+			add("email_subject", "The email subject must be a single line.")
 		}
-		check("email_body", "E-posta metni", d.EmailBody, MaxEmail)
+		check("email_body", "The email body", d.EmailBody, MaxEmail)
 	}
 	return issues
 }
@@ -136,6 +136,8 @@ func Validate(d Draft, channels []string, longest Vars) []Issue {
 var (
 	linkRe   = regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s<>"')]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|shop|link|ly|info|biz|app|dev|me|tr)\b(?:/[^\s<>"')]*)?`)
 	numberRe = regexp.MustCompile(`\d+(?:[.,]\d+)*`)
+	// 5,000 and 5.000 mean 5000, but 5.5 stays 5.5
+	thousands = regexp.MustCompile(`[.,](\d{3})\b`)
 )
 
 // Links returns the links in a draft.
@@ -149,7 +151,7 @@ func (d Draft) Links() []string {
 func Grounding(brief string, addedLinks []string, d Draft, channels []string) []Issue {
 	issues := []Issue{}
 	known := map[string]bool{}
-	plain := func(n string) string { return strings.ReplaceAll(n, ".", "") } // 1.000 = 1000
+	plain := func(n string) string { return thousands.ReplaceAllString(n, "$1") }
 	for _, n := range numberRe.FindAllString(brief, -1) {
 		known[plain(n)] = true
 	}
@@ -157,12 +159,12 @@ func Grounding(brief string, addedLinks []string, d Draft, channels []string) []
 	check := func(field, text string) {
 		for _, l := range linkRe.FindAllString(text, -1) {
 			if !strings.Contains(sources, strings.ToLower(strings.TrimRight(l, ".,;:!?"))) {
-				issues = append(issues, Issue{field, fmt.Sprintf("Brief'te olmayan bir bağlantı içeriyor: %s", l), true})
+				issues = append(issues, Issue{field, fmt.Sprintf("Contains a link that is not in the brief: %s", l), true})
 			}
 		}
 		for _, n := range numberRe.FindAllString(linkRe.ReplaceAllString(text, ""), -1) {
 			if !known[plain(n)] {
-				issues = append(issues, Issue{field, fmt.Sprintf("Brief'te geçmeyen bir sayı içeriyor: %s. Doğruluğunu kontrol et.", n), false})
+				issues = append(issues, Issue{field, fmt.Sprintf("Contains a number that is not in the brief: %s. Check that it is correct.", n), false})
 			}
 		}
 	}

@@ -11,9 +11,9 @@ export function RateChart({ points }: { points: { at: string; n: number }[] }) {
   const y = (n: number) => H - (n / LIMIT) * (H - 6)
   return (
     <figure className="rate">
-      <figcaption>Saniyedeki istek, son 1 dakika<span>en yüksek {peak}, sınır {LIMIT}</span></figcaption>
-      <svg viewBox={`0 0 ${SECONDS * 5} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Saniyede en fazla ${peak} istek gönderildi, sınır ${LIMIT}`}>
-        {bars.map((b) => <rect key={b.x} x={b.x * 5} width={4} y={y(b.n)} height={H - y(b.n)}><title>{b.n} istek</title></rect>)}
+      <figcaption>Requests per second, last minute<span>peak {peak}, limit {LIMIT}</span></figcaption>
+      <svg viewBox={`0 0 ${SECONDS * 5} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Peak of ${peak} requests per second, limit ${LIMIT}`}>
+        {bars.map((b) => <rect key={b.x} x={b.x * 5} width={4} y={y(b.n)} height={H - y(b.n)}><title>{b.n} requests</title></rect>)}
         <line x1={0} x2={SECONDS * 5} y1={y(LIMIT)} y2={y(LIMIT)} vectorEffect="non-scaling-stroke" />
       </svg>
     </figure>

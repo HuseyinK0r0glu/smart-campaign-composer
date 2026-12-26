@@ -3,11 +3,11 @@
 import type { Channel, MessageStatus, Vars } from './api'
 
 export const LIMITS = { sms_body: 160, email_subject: 80, email_body: 5000 } as const
-export const NAME_FALLBACK = 'değerli müşterimiz'
+export const NAME_FALLBACK = 'valued customer'
 export const VARIABLES = [
-  { key: 'first_name', label: 'Ad' },
-  { key: 'last_name', label: 'Soyad' },
-  { key: 'city', label: 'Şehir' },
+  { key: 'first_name', label: 'First name' },
+  { key: 'last_name', label: 'Last name' },
+  { key: 'city', label: 'City' },
 ] as const
 
 export function render(template: string, vars: Vars): string {
@@ -32,21 +32,21 @@ export function smsParts(text: string): number {
   return length <= single ? 1 : Math.ceil(length / multi)
 }
 
-export const channelName: Record<Channel, string> = { sms: 'SMS', email: 'E-posta' }
+export const channelName: Record<Channel, string> = { sms: 'SMS', email: 'Email' }
 
 /** Message statuses in display order. */
 export const messageStatuses: { key: MessageStatus; label: string }[] = [
-  { key: 'sent', label: 'Gönderildi' },
-  { key: 'sending', label: 'Gönderiliyor' },
-  { key: 'retrying', label: 'Tekrar denenecek' },
-  { key: 'queued', label: 'Sırada' },
-  { key: 'skipped', label: 'İzin geri çekildi' },
-  { key: 'failed', label: 'Gönderilemedi' },
-  { key: 'unknown', label: 'Belirsiz' },
+  { key: 'sent', label: 'Sent' },
+  { key: 'sending', label: 'Sending' },
+  { key: 'retrying', label: 'Will retry' },
+  { key: 'queued', label: 'Queued' },
+  { key: 'skipped', label: 'Consent withdrawn' },
+  { key: 'failed', label: 'Failed' },
+  { key: 'unknown', label: 'Unknown' },
 ]
 
-const numbers = new Intl.NumberFormat('tr-TR')
+const numbers = new Intl.NumberFormat('en-GB')
 export const num = (n: number) => numbers.format(n)
 
-const dates = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+const dates = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 export const when = (iso: string) => dates.format(new Date(iso))

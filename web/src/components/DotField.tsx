@@ -56,7 +56,7 @@ export function DotField({ counts }: { counts: Partial<Record<MessageStatus, num
   return (
     <>
       <canvas ref={canvas} className="dots" aria-hidden="true" />
-      <p className="scale">{per === 1 ? 'Her kare bir mesaj' : `Her kare ${per} mesaj`}</p>
+      <p className="scale">{per === 1 ? 'Each square is one message' : `Each square is ${per} messages`}</p>
     </>
   )
 }

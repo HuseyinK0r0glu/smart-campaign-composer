@@ -5,32 +5,32 @@ type Props = { rule?: string[][]; audience?: Audience | null; analysis?: Analysi
 
 export function AudiencePanel({ rule, audience, analysis }: Props) {
   if (!rule) {
-    return <aside className="audience" aria-label="Kitle"><h2>Kitle</h2><div className="skeleton lines" /></aside>
+    return <aside className="audience" aria-label="Audience"><h2>Audience</h2><div className="skeleton lines" /></aside>
   }
   return (
-    <aside className="audience" aria-label="Kitle">
-      <h2>Kitle</h2>
-      {audience && <p className="matched"><strong>{num(audience.matched)}</strong> kişi eşleşti</p>}
+    <aside className="audience" aria-label="Audience">
+      <h2>Audience</h2>
+      {audience && <p className="matched"><strong>{num(audience.matched)}</strong> people matched</p>}
       {rule.map((group, i) => (
         <div key={i}>
-          {i > 0 && <p className="or">ya da</p>}
+          {i > 0 && <p className="or">or</p>}
           <ul className="conditions">{group.map((c) => <li key={c}>{c}</li>)}</ul>
         </div>
       ))}
       {audience && (
         <>
-          <h3>İletişim izni</h3>
+          <h3>Contact consent</h3>
           <Reach label="SMS" n={audience.sms} of={audience.matched} />
-          <Reach label="E-posta" n={audience.email} of={audience.matched} />
+          <Reach label="Email" n={audience.email} of={audience.matched} />
           <p className="hint">
-            İzni olmayana o kanaldan mesaj gitmez.
-            {audience.none > 0 && ` ${num(audience.none)} kişi hiçbir kanala izin vermediği için dışarıda.`}
+            Nobody is contacted on a channel they have not consented to.
+            {audience.none > 0 && ` Left out with no consent on either channel: ${num(audience.none)}.`}
           </p>
         </>
       )}
       {!!analysis?.notes?.length && (
         <>
-          <h3>AI'ın notları</h3>
+          <h3>Notes from the AI</h3>
           <ul className="notes">{analysis.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         </>
       )}

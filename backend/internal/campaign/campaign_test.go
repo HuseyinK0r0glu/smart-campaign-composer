@@ -50,7 +50,7 @@ func count(t *testing.T, pool *pgxpool.Pool, q string, args ...any) (n int) {
 	return n
 }
 
-var valid = content.Draft{SMSBody: "Merhaba {{first_name}}", EmailSubject: "Konu", EmailBody: "Selam {{city}}"}
+var valid = content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello {{city}}"}
 
 func TestAudienceSemantics(t *testing.T) {
 	pool := dbtest.New(t)
@@ -60,9 +60,9 @@ func TestAudienceSemantics(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cartOnly := dbtest.User(t, pool, "Ayşe", "İstanbul", true, true)
+	cartOnly := dbtest.User(t, pool, "Ayşe", "Istanbul", true, true)
 	event(cartOnly, "add_to_cart", "fashion", 0, 10)
-	bought := dbtest.User(t, pool, "Ali", "İstanbul", true, false)
+	bought := dbtest.User(t, pool, "Ali", "Istanbul", true, false)
 	event(bought, "add_to_cart", "beauty", 0, 10)
 	event(bought, "purchase", "beauty", 700, 9)
 	oldBuyer := dbtest.User(t, pool, "", "Ankara", false, false)
@@ -79,7 +79,7 @@ func TestAudienceSemantics(t *testing.T) {
 		"everyone":              {`{"type":"everyone"}`, 3},
 		"cart, no purchase":     {cart30 + "," + noBuy30, 2},
 		"same, only Istanbul":   {cart30 + "," + noBuy30 + `,{"type":"city","op":"in","values":["istanbul"]}`, 1},
-		"not Istanbul":          {`{"type":"city","op":"not_in","values":["İstanbul"]}`, 1},
+		"not Istanbul":          {`{"type":"city","op":"not_in","values":["Istanbul"]}`, 1},
 		"never purchased":       {`{"type":"event","event":"purchase","performed":false,"within_days":null,"category":null,"min_count":1}`, 1},
 		"two purchases":         {`{"type":"event","event":"purchase","performed":true,"within_days":null,"category":"books","min_count":2}`, 1},
 		"spent 700+":            {`{"type":"total_spend","min":700,"max":null,"within_days":null}`, 2},
@@ -113,9 +113,9 @@ func TestAudienceSemantics(t *testing.T) {
 
 func TestApproveQueuesOnlyConsentingChannels(t *testing.T) {
 	pool := dbtest.New(t)
-	dbtest.User(t, pool, "Both", "İzmir", true, true)
-	dbtest.User(t, pool, "Mail", "İzmir", false, true)
-	dbtest.User(t, pool, "None", "İzmir", false, false)
+	dbtest.User(t, pool, "Both", "Izmir", true, true)
+	dbtest.User(t, pool, "Mail", "Izmir", false, true)
+	dbtest.User(t, pool, "None", "Izmir", false, false)
 	s, id := draft(t, pool, `{"type":"everyone"}`, valid, "sms", "email")
 	if err := s.Approve(ctx, id, 1); err != nil {
 		t.Fatal(err)
@@ -123,10 +123,10 @@ func TestApproveQueuesOnlyConsentingChannels(t *testing.T) {
 	if n := count(t, pool, `SELECT count(*) FROM messages WHERE channel = 'sms'`); n != 1 {
 		t.Errorf("sms: %d", n)
 	}
-	if n := count(t, pool, `SELECT count(*) FROM messages WHERE channel = 'email' AND body = 'Selam İzmir'`); n != 2 {
+	if n := count(t, pool, `SELECT count(*) FROM messages WHERE channel = 'email' AND body = 'Hello Izmir'`); n != 2 {
 		t.Errorf("email: %d", n)
 	}
-	if n := count(t, pool, `SELECT count(*) FROM messages WHERE body = 'Merhaba Both'`); n != 1 {
+	if n := count(t, pool, `SELECT count(*) FROM messages WHERE body = 'Hi Both'`); n != 1 {
 		t.Error("the SMS must be personalized")
 	}
 }
@@ -134,7 +134,7 @@ func TestApproveQueuesOnlyConsentingChannels(t *testing.T) {
 func TestConcurrentApprovalsQueueOnce(t *testing.T) {
 	pool := dbtest.New(t)
 	for range 20 {
-		dbtest.User(t, pool, "Ali", "İzmir", true, true)
+		dbtest.User(t, pool, "Ali", "Izmir", true, true)
 	}
 	s, id := draft(t, pool, `{"type":"everyone"}`, valid, "sms", "email")
 	var wg sync.WaitGroup
@@ -153,7 +153,7 @@ func TestConcurrentApprovalsQueueOnce(t *testing.T) {
 
 func TestApproveRefuses(t *testing.T) {
 	pool := dbtest.New(t)
-	dbtest.User(t, pool, "Abdurrahman", "İzmir", true, false)
+	dbtest.User(t, pool, "Abdurrahman", "Izmir", true, false)
 
 	s, id := draft(t, pool, `{"type":"everyone"}`, valid, "sms")
 	c, err := s.Edit(ctx, id, 1, []string{"sms"}, valid)
@@ -179,18 +179,18 @@ func TestApproveRefuses(t *testing.T) {
 	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) {
 		t.Errorf("an SMS that overflows for one recipient must be refused: %v", err)
 	}
-	phishing := content.Draft{SMSBody: "Hediyen için evil.com"}
+	phishing := content.Draft{SMSBody: "For your gift: evil.com"}
 	s, id = draft(t, pool, `{"type":"everyone"}`, phishing, "sms")
 	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) {
 		t.Errorf("a link the AI invented must be refused: %v", err)
 	}
-	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, content.Draft{SMSBody: "Düzeltilmiş hediyen için evil.com"}); err != nil {
+	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, content.Draft{SMSBody: "Edited, for your gift: evil.com"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(ctx, id, 2); !errors.As(err, &invalid) {
 		t.Errorf("editing around an invented link must not clear it: %v", err)
 	}
-	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, content.Draft{SMSBody: "Detaylar magaza.com adresinde"}); err != nil {
+	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, content.Draft{SMSBody: "Details at store.com"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(ctx, id, 3); err != nil {
@@ -211,7 +211,7 @@ func TestApproveRefuses(t *testing.T) {
 
 func TestWithdrawnConsentDropsQueuedMessages(t *testing.T) {
 	pool := dbtest.New(t)
-	u := dbtest.User(t, pool, "Ali", "İzmir", true, true)
+	u := dbtest.User(t, pool, "Ali", "Izmir", true, true)
 	s, id := draft(t, pool, `{"type":"everyone"}`, valid, "sms", "email")
 	if err := s.Approve(ctx, id, 1); err != nil {
 		t.Fatal(err)

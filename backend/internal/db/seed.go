@@ -18,7 +18,7 @@ var (
 	maleNames   = strings.Fields("Mehmet Mustafa Ahmet Ali Hüseyin Hasan İbrahim Murat Ömer Yusuf Emre Burak Can Serkan Onur Kerem Barış Tolga Çağlar Oğuzhan Uğur Kaan Deniz Efe Abdurrahman")
 	lastNames   = strings.Fields("Yılmaz Kaya Demir Çelik Şahin Yıldız Yıldırım Öztürk Aydın Özdemir Arslan Doğan Kılıç Aslan Çetin Kara Koç Kurt Özkan Şimşek Polat Korkmaz Güneş Erdoğan Bulut")
 	// Repeated entries weight the big cities.
-	seedCities = strings.Fields("İstanbul İstanbul İstanbul İstanbul İstanbul Ankara Ankara İzmir İzmir Bursa Antalya Adana Konya Gaziantep Kocaeli Mersin Eskişehir Samsun Trabzon Muğla")
+	seedCities = strings.Fields("Istanbul Istanbul Istanbul Istanbul Istanbul Ankara Ankara Izmir Izmir Bursa Antalya Adana Konya Gaziantep Kocaeli Mersin Eskişehir Samsun Trabzon Muğla")
 	categories = []string{"electronics", "fashion", "beauty", "home", "sports", "books"}
 )
 

@@ -27,7 +27,7 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			pool.Close()
-			return nil, fmt.Errorf("veritabanına bağlanılamadı: %w", err)
+			return nil, fmt.Errorf("could not connect to the database: %w", err)
 		}
 	}
 }

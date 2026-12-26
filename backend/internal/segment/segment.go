@@ -70,10 +70,10 @@ func (c *Condition) UnmarshalJSON(b []byte) error {
 	case "signup":
 		s = &Signup{}
 	default:
-		return fmt.Errorf("bilinmeyen koşul tipi %q", tag.Type)
+		return fmt.Errorf("unknown condition type %q", tag.Type)
 	}
 	if err := strictDecode(b, s); err != nil {
-		return fmt.Errorf("%s koşulu: %w", tag.Type, err)
+		return fmt.Errorf("%s condition: %w", tag.Type, err)
 	}
 	c.spec = s
 	return nil
@@ -83,7 +83,7 @@ func (c *Condition) UnmarshalJSON(b []byte) error {
 func Parse(raw []byte) (Rule, error) {
 	var r Rule
 	if err := strictDecode(raw, &r); err != nil {
-		return Rule{}, fmt.Errorf("segment kuralı okunamadı: %w", err)
+		return Rule{}, fmt.Errorf("cannot read the segment rule: %w", err)
 	}
 	if err := r.Validate(); err != nil {
 		return Rule{}, err
@@ -94,28 +94,28 @@ func Parse(raw []byte) (Rule, error) {
 // Validate checks the rule and canonicalizes its values (e.g. city spelling).
 func (r Rule) Validate() error {
 	if len(r.AnyOf) == 0 {
-		return errors.New("segment kuralı boş")
+		return errors.New("the segment rule is empty")
 	}
 	if len(r.AnyOf) > maxGroups {
-		return fmt.Errorf("en fazla %d koşul grubu olabilir", maxGroups)
+		return fmt.Errorf("at most %d condition groups are allowed", maxGroups)
 	}
 	for _, g := range r.AnyOf {
 		// An empty AND would match everyone. Targeting everyone must be explicit.
 		if len(g.AllOf) == 0 {
-			return errors.New("koşul grubu boş; herkesi hedeflemek için 'everyone' koşulu gerekir")
+			return errors.New("empty condition group; targeting everyone requires the 'everyone' condition")
 		}
 		if len(g.AllOf) > maxConditions {
-			return fmt.Errorf("bir grupta en fazla %d koşul olabilir", maxConditions)
+			return fmt.Errorf("a group can hold at most %d conditions", maxConditions)
 		}
 		for _, c := range g.AllOf {
 			if c.spec == nil {
-				return errors.New("boş koşul")
+				return errors.New("empty condition")
 			}
 			if err := c.normalize(); err != nil {
 				return err
 			}
 			if _, ok := c.spec.(*Everyone); ok && len(g.AllOf) > 1 {
-				return errors.New("'everyone' başka koşulla birlikte kullanılamaz")
+				return errors.New("'everyone' cannot be combined with other conditions")
 			}
 		}
 	}
@@ -140,7 +140,7 @@ func (r Rule) Compile() (string, []any, error) {
 	return "(" + strings.Join(groups, " OR ") + ")", a.vals, nil
 }
 
-// Describe returns the rule in plain Turkish: one list of phrases per group.
+// Describe returns the rule in plain English: one list of phrases per group.
 func (r Rule) Describe() [][]string {
 	out := make([][]string, len(r.AnyOf))
 	for i, g := range r.AnyOf {
@@ -166,7 +166,7 @@ func strictDecode(b []byte, v any) error {
 		return err
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return errors.New("beklenmeyen ek veri")
+		return errors.New("unexpected trailing data")
 	}
 	return nil
 }

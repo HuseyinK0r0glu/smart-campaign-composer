@@ -8,10 +8,10 @@ import { Recipients } from './Recipients'
 const ALWAYS: MessageStatus[] = ['sent', 'queued']
 
 const problemText = {
-  throttled: 'kez “yavaşla” (429) yanıtı alındı; bildirilen süre kadar beklendi',
-  error: 'kez sağlayıcı hata verdi',
-  no_answer: 'kez yanıt gelmeden bağlantı koptu; aynı anahtarla yeniden soruldu',
-  rejected: 'istek sağlayıcı tarafından reddedildi',
+  throttled: '“slow down” (429) responses; sending waited as long as the provider asked',
+  error: 'provider errors',
+  no_answer: 'connections dropped before an answer; retried with the same key',
+  rejected: 'requests rejected by the provider',
 } as const
 
 const sum = (o: Partial<Record<string, number>> = {}) => Object.values(o).reduce<number>((a, b) => a + (b ?? 0), 0)
@@ -38,7 +38,7 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
     return () => source.close()
   }, [campaign.id, wasSending])
 
-  if (!p) return <div className="delivery"><div className="skeleton lines tall" aria-label="Yükleniyor" /></div>
+  if (!p) return <div className="delivery"><div className="skeleton lines tall" aria-label="Loading" /></div>
 
   const channels = campaign.channels
   const total = channels.reduce((a, ch) => a + sum(p.counts[ch]), 0)
@@ -49,9 +49,9 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
     <div className="delivery">
       <div className="field-panel">
         <h2 aria-live={p.status === 'sending' ? 'off' : 'polite'}>
-          {num(total)} mesajın {num(sent)} tanesi gönderildi
+          {num(sent)} of {num(total)} messages sent
         </h2>
-        {!online && <p className="offline" role="status">Canlı bağlantı koptu, yeniden bağlanılıyor. Gönderim sunucuda sürüyor.</p>}
+        {!online && <p className="offline" role="status">The live connection dropped and is reconnecting. Sending continues on the server.</p>}
         <div className={`channels channels-${channels.length}`}>
           {channels.map((ch) => <ChannelProgress key={ch} channel={ch} p={p} />)}
         </div>
@@ -60,9 +60,9 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
         )}
       </div>
       <details className="sent-content">
-        <summary>Onaylanan içerik</summary>
+        <summary>Approved content</summary>
         {channels.includes('sms') && <><h3>SMS</h3><p>{campaign.content.sms_body}</p></>}
-        {channels.includes('email') && <><h3>E-posta</h3><p><strong>{campaign.content.email_subject}</strong></p><p>{campaign.content.email_body}</p></>}
+        {channels.includes('email') && <><h3>Email</h3><p><strong>{campaign.content.email_subject}</strong></p><p>{campaign.content.email_body}</p></>}
       </details>
       <Recipients id={campaign.id} active={p.status === 'sending'} />
     </div>

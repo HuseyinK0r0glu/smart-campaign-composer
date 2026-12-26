@@ -11,21 +11,21 @@ export function App() {
   useEffect(() => window.scrollTo(0, 0), [pathname])
   return (
     <ComposeProvider>
-      <a className="skip" href="#main">İçeriğe geç</a>
+      <a className="skip" href="#main">Skip to content</a>
       <header className="topbar">
         <Link to="/" className="brand">Campaign Composer</Link>
-        <nav aria-label="Ana menü">
-          <NavLink to="/" end>Yeni kampanya</NavLink>
-          <NavLink to="/kampanyalar">Kampanyalar</NavLink>
+        <nav aria-label="Main menu">
+          <NavLink to="/" end>New campaign</NavLink>
+          <NavLink to="/campaigns">Campaigns</NavLink>
         </nav>
         <ModelTag />
       </header>
       <main id="main" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<NewPage />} />
-          <Route path="/kampanyalar" element={<ListPage />} />
-          <Route path="/kampanyalar/:id" element={<CampaignPage />} />
-          <Route path="*" element={<div className="page"><h1>Sayfa bulunamadı</h1><p><Link to="/">Yeni kampanyaya dön</Link></p></div>} />
+          <Route path="/campaigns" element={<ListPage />} />
+          <Route path="/campaigns/:id" element={<CampaignPage />} />
+          <Route path="*" element={<div className="page"><h1>Page not found</h1><p><Link to="/">Start a new campaign</Link></p></div>} />
         </Routes>
       </main>
     </ComposeProvider>
@@ -39,8 +39,8 @@ function ModelTag() {
   }, [])
   if (!meta) return null
   return (
-    <span className="model" title={meta.mock ? 'ANTHROPIC_API_KEY tanımlı değil; metinler kural tabanlı bir taklitten geliyor.' : undefined}>
-      {meta.mock ? 'Mock LLM ile çalışıyor' : meta.llm}
+    <span className="model" title={meta.mock ? 'ANTHROPIC_API_KEY is not set; the texts come from a rule-based stand-in.' : undefined}>
+      {meta.mock ? 'Running on the mock LLM' : meta.llm}
     </span>
   )
 }

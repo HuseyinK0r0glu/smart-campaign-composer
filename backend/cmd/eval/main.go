@@ -39,13 +39,13 @@ func run() error {
 		return err
 	}
 	model := config.LLM(0)
-	fmt.Printf("Model: %s\n\n%-18s %-6s %9s %9s %7s\n", model.Name(), "senaryo", "sonuç", "precision", "recall", "süre")
+	fmt.Printf("Model: %s\n\n%-18s %-6s %9s %9s %7s\n", model.Name(), "case", "result", "precision", "recall", "time")
 	passed := 0
 	for _, c := range cases {
 		r := eval.Run(ctx, composer.Composer{LLM: model}, pool, c)
-		mark := "KALDI"
+		mark := "FAIL"
 		if r.Pass() {
-			mark = "geçti"
+			mark = "pass"
 			passed++
 		}
 		fmt.Printf("%-18s %-6s %9.2f %9.2f %6.1fs\n", c.ID, mark, r.Precision, r.Recall, r.Took.Round(100*time.Millisecond).Seconds())
@@ -53,9 +53,9 @@ func run() error {
 			fmt.Println("    -", p)
 		}
 	}
-	fmt.Printf("\n%d/%d senaryo geçti\n", passed, len(cases))
+	fmt.Printf("\n%d/%d cases passed\n", passed, len(cases))
 	if model.Name() == "mock" {
-		fmt.Println("Mock LLM kural tabanlıdır; bu skor gerçek Claude'un doğruluğunu göstermez.")
+		fmt.Println("The mock LLM is rule-based; this score says nothing about the accuracy of the real Claude.")
 	}
 	return nil
 }

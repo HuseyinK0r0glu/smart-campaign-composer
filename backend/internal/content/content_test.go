@@ -6,11 +6,11 @@ import (
 )
 
 func TestRender(t *testing.T) {
-	v := Vars{FirstName: "Ayşe", LastName: "Kaya", City: "İzmir"}
-	if got := Render("Merhaba {{first_name}} {{ last_name }}, {{city}}!", v); got != "Merhaba Ayşe Kaya, İzmir!" {
+	v := Vars{FirstName: "Ayşe", LastName: "Kaya", City: "Izmir"}
+	if got := Render("Hi {{first_name}} {{ last_name }}, {{city}}!", v); got != "Hi Ayşe Kaya, Izmir!" {
 		t.Fatal(got)
 	}
-	if got := Render("Merhaba {{first_name}}", Vars{}); got != "Merhaba "+NameFallback {
+	if got := Render("Hi {{first_name}}", Vars{}); got != "Hi "+NameFallback {
 		t.Fatal(got)
 	}
 	if got := Render("{{first_name}}", Vars{FirstName: "{{city}}", City: "X"}); got != "{{city}}" {
@@ -30,7 +30,7 @@ func TestSMSLimitAppliesAfterPersonalization(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	ok := Draft{"Merhaba", "Konu", "Gövde"}
+	ok := Draft{"Hello", "Subject", "Body"}
 	cases := map[string]struct {
 		d     Draft
 		ch    []string
@@ -38,7 +38,7 @@ func TestValidate(t *testing.T) {
 	}{
 		"valid":                {ok, Channels, ""},
 		"unused channel":       {Draft{SMSBody: "x"}, []string{SMS}, ""},
-		"empty sms":            {Draft{"", "Konu", "Gövde"}, Channels, "sms_body"},
+		"empty sms":            {Draft{"", "Subject", "Body"}, Channels, "sms_body"},
 		"subject 80":           {Draft{"x", strings.Repeat("a", 80), "x"}, Channels, ""},
 		"subject 81":           {Draft{"x", strings.Repeat("a", 81), "x"}, Channels, "email_subject"},
 		"subject newline":      {Draft{"x", "a\nBcc: b", "x"}, Channels, "email_subject"},
@@ -66,18 +66,18 @@ func TestNormalizeComposesUnicode(t *testing.T) {
 }
 
 func TestGrounding(t *testing.T) {
-	brief := "Sepette bırakanlara %30 indirim, detay: magaza.com/firsat"
-	if is := Grounding(brief, nil, Draft{SMSBody: "%30 indirim! magaza.com/firsat."}, []string{SMS}); len(is) != 0 {
+	brief := "30% off for abandoned carts over 5,000 TL, details: store.com/deal"
+	if is := Grounding(brief, nil, Draft{SMSBody: "30% off over 5000 TL! store.com/deal."}, []string{SMS}); len(is) != 0 {
 		t.Fatalf("faithful copy flagged: %v", is)
 	}
-	if is := Grounding(brief, nil, Draft{SMSBody: "%50 indirim"}, []string{SMS}); len(is) != 1 || is[0].Blocking {
+	if is := Grounding(brief, nil, Draft{SMSBody: "50% off"}, []string{SMS}); len(is) != 1 || is[0].Blocking {
 		t.Fatalf("invented discount must warn: %v", is)
 	}
 	for _, l := range []string{"https://evil.example/x", "evil.com", "www.evil.xyz", "bit.ly/abc"} {
-		if is := Grounding(brief, nil, Draft{SMSBody: "Tıkla " + l}, []string{SMS}); !Blocking(is) {
+		if is := Grounding(brief, nil, Draft{SMSBody: "Click " + l}, []string{SMS}); !Blocking(is) {
 			t.Errorf("invented link %s must block: %v", l, is)
 		}
-		if is := Grounding(brief, []string{l}, Draft{SMSBody: "Tıkla " + l}, []string{SMS}); Blocking(is) {
+		if is := Grounding(brief, []string{l}, Draft{SMSBody: "Click " + l}, []string{SMS}); Blocking(is) {
 			t.Errorf("a link the marketer added must pass: %v", is)
 		}
 	}

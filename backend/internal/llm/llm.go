@@ -33,7 +33,7 @@ type Client interface {
 
 var (
 	// ErrRefused means the model declined to answer.
-	ErrRefused = errors.New("model isteği reddetti")
+	ErrRefused = errors.New("the model declined the request")
 	// ErrIncomplete means the output was cut off or did not match the schema.
-	ErrIncomplete = errors.New("model yanıtı eksik")
+	ErrIncomplete = errors.New("the model response is incomplete")
 )

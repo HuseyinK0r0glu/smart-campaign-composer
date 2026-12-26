@@ -57,7 +57,7 @@ export class ApiError extends Error {
   }
 }
 
-const offline = 'Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.'
+const offline = 'Could not reach the server. Check your connection and try again.'
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response
@@ -72,7 +72,7 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
   }
   if (!res.ok) {
     const e = (await res.json().catch(() => null)) as { error?: string; issues?: Issue[] } | null
-    throw new ApiError(e?.error ?? 'Beklenmeyen bir hata oluştu, tekrar dene.', res.status, e?.issues)
+    throw new ApiError(e?.error ?? 'Something went wrong, try again.', res.status, e?.issues)
   }
   return res
 }

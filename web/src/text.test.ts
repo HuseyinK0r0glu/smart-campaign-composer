@@ -2,11 +2,11 @@ import { expect, test } from 'vitest'
 import { sseParser } from './api'
 import { longestLength, render, smsParts } from './text'
 
-const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'İzmir' }
+const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'Izmir' }
 
 test('render matches the backend rules', () => {
-  expect(render('Merhaba {{first_name}} {{ last_name }}, {{city}}', vars)).toBe('Merhaba Ayşe Kaya, İzmir')
-  expect(render('{{first_name}}', { ...vars, first_name: ' ' })).toBe('değerli müşterimiz')
+  expect(render('Hi {{first_name}} {{ last_name }}, {{city}}', vars)).toBe('Hi Ayşe Kaya, Izmir')
+  expect(render('{{first_name}}', { ...vars, first_name: ' ' })).toBe('valued customer')
   expect(render('{{first_name}}', { ...vars, first_name: '{{city}}' })).toBe('{{city}}')
   expect(render('{{phone}}', vars)).toBe('{{phone}}')
 })

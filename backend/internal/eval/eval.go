@@ -69,11 +69,11 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 
 	a, err := c.Analyze(ctx, tc.Brief)
 	if err != nil {
-		problem("analiz: %v", err)
+		problem("analysis: %v", err)
 		return r
 	}
 	if a.Decision != tc.Decision {
-		problem("karar %s, beklenen %s", a.Decision, tc.Decision)
+		problem("decision %s, want %s", a.Decision, tc.Decision)
 		return r
 	}
 	if !a.OK() {
@@ -85,12 +85,12 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 	}
 	wantIDs, err := selectIDs(ctx, pool, want)
 	if err != nil {
-		problem("beklenen kural: %v", err)
+		problem("expected rule: %v", err)
 		return r
 	}
 	gotIDs, err := selectIDs(ctx, pool, a.Rule)
 	if err != nil {
-		problem("üretilen kural: %v", err)
+		problem("produced rule: %v", err)
 		return r
 	}
 	hit := 0
@@ -102,26 +102,26 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 	r.Wanted = len(wantIDs)
 	r.Precision, r.Recall = ratio(hit, len(gotIDs)), ratio(hit, len(wantIDs))
 	if r.Precision < 1 || r.Recall < 1 {
-		problem("kitle farklı: %d kişi seçildi, beklenen %d, ortak %d; kural: %v", len(gotIDs), len(wantIDs), hit, a.Rule.Describe())
+		problem("different audience: selected %d, want %d, in common %d; rule: %v", len(gotIDs), len(wantIDs), hit, a.Rule.Describe())
 	}
 	if !slices.Equal(a.Channels, tc.Channels) {
-		problem("kanallar %v, beklenen %v", a.Channels, tc.Channels)
+		problem("channels %v, want %v", a.Channels, tc.Channels)
 	}
 
-	// 18 characters, the longest name personalization can produce here.
+	// 15 characters, the longest name personalization can produce here.
 	longest := content.Vars{FirstName: content.NameFallback, LastName: "Erdoğan", City: "Afyonkarahisar"}
 	d, issues, err := c.Write(ctx, tc.Brief, a, longest, composer.Sink{Delta: func(string, string) {}, Reset: func() {}})
 	if err != nil {
-		problem("içerik: %v", err)
+		problem("content: %v", err)
 		return r
 	}
 	for _, i := range issues {
-		problem("içerik: %s", i.Message)
+		problem("content: %s", i.Message)
 	}
 	texts := map[string]string{content.SMS: d.SMSBody, content.Email: d.EmailSubject + "\n" + d.EmailBody}
 	for _, ch := range a.Channels {
 		if !strings.Contains(texts[ch], tc.MustContain) {
-			problem("%s metninde %q yok", ch, tc.MustContain)
+			problem("the %s text lacks %q", ch, tc.MustContain)
 		}
 	}
 	return r

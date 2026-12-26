@@ -32,16 +32,16 @@ const (
 const composeTimeout = 5 * time.Minute
 
 var (
-	ErrNotFound = errors.New("kampanya bulunamadı")
-	ErrVersion  = errors.New("kampanya sen bakarken değişti, sayfayı yenileyip son halini kontrol et")
-	ErrState    = errors.New("kampanya bu işlem için uygun durumda değil")
-	ErrNobody   = errors.New("bu kitlede seçili kanallardan izin veren kimse yok")
+	ErrNotFound = errors.New("campaign not found")
+	ErrVersion  = errors.New("the campaign changed while you were viewing it, refresh the page and check the latest version")
+	ErrState    = errors.New("the campaign is not in the right state for this action")
+	ErrNobody   = errors.New("nobody in this audience has consented to the selected channels")
 )
 
 // InvalidError carries the content issues that block an approval.
 type InvalidError struct{ Issues []content.Issue }
 
-func (InvalidError) Error() string { return "içerik onaya hazır değil" }
+func (InvalidError) Error() string { return "the content is not ready for approval" }
 
 type Campaign struct {
 	ID          uuid.UUID          `json:"id"`
@@ -113,7 +113,7 @@ func get(ctx context.Context, q querier, id uuid.UUID, suffix string) (Campaign,
 }
 
 func (s Store) Get(ctx context.Context, id uuid.UUID) (Campaign, error) {
-	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'failed', message = 'Hazırlık yarıda kaldı, tekrar dene.', updated_at = now()
+	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'failed', message = 'Preparation was interrupted, try again.', updated_at = now()
 		WHERE id = $1 AND status = 'composing' AND updated_at < now() - $2::interval`, id, composeTimeout)
 	if err != nil {
 		return Campaign{}, err

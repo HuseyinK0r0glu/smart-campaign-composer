@@ -163,9 +163,9 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, brief string, s *stre
 	}
 	s.send("audience", map[string]any{"analysis": analysis, "rule_text": analysis.Rule.Describe(), "audience": audience})
 	if audience.Matched == audience.None {
-		msg := "Bu ölçütlere uyan kullanıcı yok. Süreyi uzatmayı ya da bir ölçütü çıkarmayı dene."
+		msg := "No users match these criteria. Try a longer time window or remove a criterion."
 		if audience.Matched > 0 {
-			msg = fmt.Sprintf("Bu ölçütlere uyan %d kullanıcının hiçbiri iletişim izni vermemiş. Kitleyi genişletmeyi dene.", audience.Matched)
+			msg = fmt.Sprintf("Matching users: %d, but none of them has consented to be contacted. Try widening the audience.", audience.Matched)
 		}
 		return campaign.NeedsInput, msg, &analysis, nil
 	}
@@ -199,7 +199,7 @@ func (a API) edit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(channels) == 0 {
-		fail(w, http.StatusUnprocessableEntity, "En az bir kanal seçili olmalı.")
+		fail(w, http.StatusUnprocessableEntity, "Select at least one channel.")
 		return
 	}
 	if _, err := a.Store.Edit(r.Context(), id, in.Version, channels, in.Content); err != nil {
@@ -279,7 +279,7 @@ func (a API) messages(w http.ResponseWriter, r *http.Request) {
 func (a API) consent(w http.ResponseWriter, r *http.Request) {
 	user, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		fail(w, http.StatusNotFound, "Kullanıcı bulunamadı.")
+		fail(w, http.StatusNotFound, "User not found.")
 		return
 	}
 	var in struct {
@@ -290,7 +290,7 @@ func (a API) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.Contains(content.Channels, in.Channel) || in.Granted == nil {
-		fail(w, http.StatusUnprocessableEntity, "channel (sms, email) ve granted (true, false) gerekli.")
+		fail(w, http.StatusUnprocessableEntity, "channel (sms, email) and granted (true, false) are required.")
 		return
 	}
 	err = a.Store.SetConsent(r.Context(), user, in.Channel, *in.Granted)
@@ -301,7 +301,7 @@ func (a API) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := a.Store.DB.Ping(ctx); err != nil {
-		fail(w, http.StatusServiceUnavailable, "Veritabanına ulaşılamıyor.")
+		fail(w, http.StatusServiceUnavailable, "The database is unreachable.")
 		return
 	}
 	reply(w, 200, map[string]string{"status": "ready"})
@@ -366,7 +366,7 @@ func (s *stream) close() {
 func pathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		fail(w, http.StatusNotFound, "Kampanya bulunamadı.")
+		fail(w, http.StatusNotFound, "Campaign not found.")
 	}
 	return id, err == nil
 }
@@ -375,13 +375,13 @@ func pathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 // cross-site form cannot trigger these endpoints.
 func read(w http.ResponseWriter, r *http.Request, v any) bool {
 	if ct := r.Header.Get("Content-Type"); len(ct) < 16 || ct[:16] != "application/json" {
-		fail(w, http.StatusUnsupportedMediaType, "Content-Type application/json olmalı.")
+		fail(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json.")
 		return false
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		fail(w, http.StatusBadRequest, "İstek gövdesi okunamadı.")
+		fail(w, http.StatusBadRequest, "The request body could not be read.")
 		return false
 	}
 	return true
@@ -393,7 +393,7 @@ func respond(w http.ResponseWriter, v any, err error) {
 	case err == nil:
 		reply(w, 200, v)
 	case errors.Is(err, campaign.ErrNotFound):
-		fail(w, http.StatusNotFound, "Kayıt bulunamadı.")
+		fail(w, http.StatusNotFound, "Not found.")
 	case errors.Is(err, campaign.ErrVersion), errors.Is(err, campaign.ErrState):
 		fail(w, http.StatusConflict, sentence(err))
 	case errors.Is(err, campaign.ErrNobody):
@@ -402,7 +402,7 @@ func respond(w http.ResponseWriter, v any, err error) {
 		reply(w, http.StatusUnprocessableEntity, map[string]any{"error": sentence(err), "issues": invalid.Issues})
 	default:
 		slog.Error("request failed", "err", err)
-		fail(w, http.StatusInternalServerError, "Beklenmeyen bir hata oluştu, tekrar dene.")
+		fail(w, http.StatusInternalServerError, "Something went wrong, try again.")
 	}
 }
 

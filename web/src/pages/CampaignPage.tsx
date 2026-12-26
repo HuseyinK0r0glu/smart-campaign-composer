@@ -39,10 +39,10 @@ function CampaignView({ id }: { id: string }) {
   }, [streaming, campaign, waiting, load])
 
   if (error && !campaign) {
-    return <div className="page"><h1>Kampanya açılamadı</h1><div className="notice bad" role="alert"><p>{error}</p><button className="secondary" onClick={load}>Tekrar dene</button></div></div>
+    return <div className="page"><h1>The campaign could not be opened</h1><div className="notice bad" role="alert"><p>{error}</p><button className="secondary" onClick={load}>Try again</button></div></div>
   }
   const brief = campaign?.brief ?? live?.brief
-  if (!brief) return <div className="page"><div className="skeleton rows" aria-label="Yükleniyor" /></div>
+  if (!brief) return <div className="page"><div className="skeleton rows" aria-label="Loading" /></div>
 
   const status = campaign?.status ?? 'composing'
   const rule = campaign?.rule_text ?? live?.ruleText
@@ -60,7 +60,7 @@ function CampaignView({ id }: { id: string }) {
       {status === 'needs_input' || status === 'failed' ? (
         <section className="again">
           <div className={status === 'failed' ? 'notice bad' : 'notice'} role="status"><p>{campaign?.message}</p></div>
-          <BriefForm initial={brief} label="Brief'i düzenle" submit="Tekrar hazırla" />
+          <BriefForm initial={brief} label="Edit the brief" submit="Prepare again" />
         </section>
       ) : (
         <div className="workspace">

@@ -91,11 +91,11 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
   return (
     <>
       <div className="stage-head">
-        <h2>Mesajlar</h2>
+        <h2>Messages</h2>
         <label className="person">
-          Önizlenen kişi
+          Preview as
           <select value={person} onChange={(e) => setPerson(+e.target.value)}>
-            {people.map((p, i) => <option key={i} value={i}>{p.first_name ? `${p.first_name} ${p.last_name}` : 'İsmi olmayan kullanıcı'}</option>)}
+            {people.map((p, i) => <option key={i} value={i}>{p.first_name ? `${p.first_name} ${p.last_name}` : 'User without a name'}</option>)}
           </select>
         </label>
       </div>
@@ -105,23 +105,23 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
           <label className="channel-toggle">
             <input type="checkbox" role="switch" checked={uses(ch)} disabled={sending || (uses(ch) && edit.channels.length === 1)} onChange={() => toggle(ch)} />
             <h3>{channelName[ch]}</h3>
-            <span>{uses(ch) ? `${num(reach[ch])} kişiye` : 'Gönderilmeyecek'}</span>
+            <span>{uses(ch) ? `To ${num(reach[ch])} people` : 'Will not be sent'}</span>
           </label>
           {uses(ch) && (
             <div className="editor">
               <div className="fields">
                 {ch === 'sms' ? (
-                  <TextField {...field} name="sms_body" label="SMS metni" rows={5} extra={
+                  <TextField {...field} name="sms_body" label="SMS text" rows={5} extra={
                     smsParts(render(edit.content.sms_body, audience.longest)) > 1
-                      ? `Türkçe karakter ve uzunluk nedeniyle operatörde ${smsParts(render(edit.content.sms_body, audience.longest))} parça sayılabilir.` : undefined} />
+                      ? `Carriers may bill this as ${smsParts(render(edit.content.sms_body, audience.longest))} parts because of its length or non-GSM characters such as ş and ğ, which names can contain.` : undefined} />
                 ) : (
                   <>
-                    <TextField {...field} name="email_subject" label="Konu" rows={1} />
-                    <TextField {...field} name="email_body" label="Metin" rows={9} />
+                    <TextField {...field} name="email_subject" label="Subject" rows={1} />
+                    <TextField {...field} name="email_body" label="Body" rows={9} />
                   </>
                 )}
               </div>
-              <div className="preview" aria-label={`${channelName[ch]} önizlemesi`}>
+              <div className="preview" aria-label={`${channelName[ch]} preview`}>
                 {ch === 'sms' ? <SmsPreview text={edit.content.sms_body} vars={vars} /> : <EmailPreview content={edit.content} vars={vars} />}
               </div>
             </div>
@@ -129,28 +129,28 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
         </section>
       ))}
 
-      <div className="approve" role="region" aria-label="Onay">
+      <div className="approve" role="region" aria-label="Approval">
         <div aria-live="polite">
           {error ? (
-            <p className="error">{error.text} {error.stale && <button className="link" onClick={() => location.reload()}>Sayfayı yenile</button>}</p>
+            <p className="error">{error.text} {error.stale && <button className="link" onClick={() => location.reload()}>Refresh the page</button>}</p>
           ) : confirming ? (
-            <p><strong>{num(total)} mesaj hemen gönderilmeye başlayacak.</strong> Bu işlem geri alınamaz.</p>
+            <p><strong>{num(total)} messages will start sending immediately.</strong> This cannot be undone.</p>
           ) : blocked ? (
-            <p>Onaylamadan önce işaretli sorunları gider.</p>
+            <p>Fix the marked problems before approving.</p>
           ) : total === 0 ? (
-            <p>Seçili kanala izin veren kimse yok.</p>
+            <p>Nobody has consented to the selected channel.</p>
           ) : (
-            <p><strong>{num(total)} mesaj</strong>{ALL.filter(uses).map((ch) => ` · ${num(reach[ch])} ${channelName[ch]}`).join('')}
-              <span className="saved">{dirty ? 'Kaydediliyor…' : campaign.version > 1 ? 'Değişiklikler kaydedildi' : ''}</span></p>
+            <p><strong>{num(total)} messages</strong>{ALL.filter(uses).map((ch) => ` · ${num(reach[ch])} ${channelName[ch]}`).join('')}
+              <span className="saved">{dirty ? 'Saving…' : campaign.version > 1 ? 'Changes saved' : ''}</span></p>
           )}
         </div>
         {confirming ? (
           <div className="actions">
-            <button className="secondary" onClick={() => setConfirming(false)} disabled={sending}>Vazgeç</button>
-            <button className="primary" onClick={approve} disabled={sending} autoFocus>{sending ? 'Başlatılıyor…' : `${num(total)} mesajı gönder`}</button>
+            <button className="secondary" onClick={() => setConfirming(false)} disabled={sending}>Cancel</button>
+            <button className="primary" onClick={approve} disabled={sending} autoFocus>{sending ? 'Starting…' : `Send ${num(total)} messages`}</button>
           </div>
         ) : (
-          <button className="primary" onClick={() => setConfirming(true)} disabled={blocked || total === 0}>Onayla ve gönder</button>
+          <button className="primary" onClick={() => setConfirming(true)} disabled={blocked || total === 0}>Approve and send</button>
         )}
       </div>
     </>
@@ -189,13 +189,13 @@ function TextField({ name, label, rows, extra, edit, longest, campaign, disabled
         onChange={(e) => onChange(name, name === 'email_subject' ? e.target.value.replace(/\n/g, ' ') : e.target.value)}
       />
       <div className="insert">
-        <span>Ekle:</span>
-        {VARIABLES.map((v) => <button type="button" key={v.key} disabled={disabled} onClick={() => insert(v.key)} aria-label={`${label} alanına ${v.label} ekle`}>{v.label}</button>)}
+        <span>Insert:</span>
+        {VARIABLES.map((v) => <button type="button" key={v.key} disabled={disabled} onClick={() => insert(v.key)} aria-label={`Insert ${v.label} into ${label}`}>{v.label}</button>)}
       </div>
       <div id={`${name}-help`} className="help">
         {issues.map((i) => <p key={i.message} className={i.blocking ? 'error' : 'warn'}>{i.message}</p>)}
-        {over && issues.length === 0 && <p className="error">{num(length - LIMITS[name])} karakter fazla.</p>}
-        {personalized && name !== 'email_body' && <p>Uzunluk, kitledeki en uzun değerle hesaplanır{longest.first_name === NAME_FALLBACK ? ` (ismi olmayanlara “${NAME_FALLBACK}” yazılır)` : ''}.</p>}
+        {over && issues.length === 0 && <p className="error">{num(length - LIMITS[name])} characters over the limit.</p>}
+        {personalized && name !== 'email_body' && <p>Length is counted with the longest value in the audience{longest.first_name === NAME_FALLBACK ? ` (people without a name get “${NAME_FALLBACK}”)` : ''}.</p>}
         {extra && <p>{extra}</p>}
       </div>
     </div>

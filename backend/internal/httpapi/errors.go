@@ -16,17 +16,17 @@ func publicError(err error) string {
 	case errors.As(err, &api):
 		return sentence(api)
 	case errors.Is(err, llm.ErrRefused):
-		return "AI bu isteği yanıtlamayı reddetti. Brief'i değiştirip tekrar dene."
+		return "The AI declined to answer this request. Change the brief and try again."
 	case errors.Is(err, composer.ErrInvalidOutput):
 		return sentence(err)
 	default:
-		return "Kampanya hazırlanamadı, tekrar dene."
+		return "The campaign could not be prepared, try again."
 	}
 }
 
 // sentence turns an error string into a sentence.
 func sentence(err error) string {
 	r := []rune(err.Error())
-	r[0] = unicode.TurkishCase.ToUpper(r[0])
+	r[0] = unicode.ToUpper(r[0])
 	return string(r) + "."
 }

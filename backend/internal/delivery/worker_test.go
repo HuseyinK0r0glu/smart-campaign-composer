@@ -28,7 +28,7 @@ var bg = context.Background()
 func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (campaign.Store, uuid.UUID) {
 	t.Helper()
 	for i := range n {
-		dbtest.User(t, pool, fmt.Sprintf("Ali%d", i), "İzmir", true, true)
+		dbtest.User(t, pool, fmt.Sprintf("Ali%d", i), "Izmir", true, true)
 	}
 	s := campaign.Store{DB: pool}
 	id, err := s.Create(bg, "test brief", "mock")
@@ -40,7 +40,7 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 		t.Fatal(err)
 	}
 	if err := s.SaveDraft(bg, id, composer.Analysis{Decision: "ok", Rule: rule, Channels: channels},
-		content.Draft{SMSBody: "Merhaba {{first_name}}", EmailSubject: "Konu", EmailBody: "Selam"}); err != nil {
+		content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(bg, id, 1); err != nil {

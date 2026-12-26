@@ -14,7 +14,7 @@ func TestParseAcceptsAndCanonicalizes(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(r.Describe()[0], " | ")
-	want := "şehri İstanbul, İzmir olan | son 30 günde sepete ürün ekleyen | son 30 günde alışveriş yapmayan"
+	want := "lives in Istanbul, Izmir | added to cart in the last 30 days | did not make a purchase in the last 30 days"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

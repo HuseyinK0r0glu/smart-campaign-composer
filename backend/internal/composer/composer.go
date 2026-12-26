@@ -28,7 +28,7 @@ const (
 )
 
 // ErrInvalidOutput means the model's answer failed validation even after a repair.
-var ErrInvalidOutput = errors.New("AI geçerli bir sonuç üretemedi, brief'i biraz daha açık yazıp tekrar dene")
+var ErrInvalidOutput = errors.New("the AI could not produce a valid result, make the brief a little clearer and try again")
 
 // Analysis is the validated reading of a brief.
 type Analysis struct {
@@ -55,7 +55,7 @@ func CleanBrief(s string) (string, error) {
 		return r
 	}, s))
 	if n := utf8.RuneCountInString(s); n < minBrief || n > maxBrief {
-		return "", fmt.Errorf("brief %d ile %d karakter arasında olmalı", minBrief, maxBrief)
+		return "", fmt.Errorf("the brief must be between %d and %d characters", minBrief, maxBrief)
 	}
 	return s, nil
 }
@@ -89,13 +89,13 @@ func parseAnalysis(out string) (Analysis, error) {
 	switch a.Decision {
 	case decisionClarify, decisionRefuse:
 		if strings.TrimSpace(a.Message) == "" {
-			return a, errors.New("message boş olamaz")
+			return a, errors.New("message cannot be empty")
 		}
 		a.Rule = segment.Rule{}
 		return a, nil
 	case decisionOK:
 	default:
-		return a, fmt.Errorf("geçersiz decision %q", a.Decision)
+		return a, fmt.Errorf("invalid decision %q", a.Decision)
 	}
 	var channels []string
 	for _, ch := range content.Channels {
@@ -104,7 +104,7 @@ func parseAnalysis(out string) (Analysis, error) {
 		}
 	}
 	if len(channels) == 0 {
-		return a, errors.New("en az bir geçerli kanal gerekli")
+		return a, errors.New("at least one valid channel is required")
 	}
 	a.Channels = channels
 	return a, a.Rule.Validate()
@@ -168,10 +168,10 @@ func decodeStrict(s string, v any) error {
 	d := json.NewDecoder(strings.NewReader(s))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return fmt.Errorf("yanıt geçerli JSON değil: %w", err)
+		return fmt.Errorf("the response is not valid JSON: %w", err)
 	}
 	if d.More() {
-		return errors.New("yanıtta fazladan veri var")
+		return errors.New("the response has trailing data")
 	}
 	return nil
 }

@@ -4,7 +4,7 @@ import { channelName, messageStatuses } from '../text'
 
 const PAGE = 50
 const filters = messageStatuses.filter((s) => s.key !== 'retrying')
-const label = (m: Message) => (m.status === 'queued' && m.attempts > 0 ? 'Tekrar denenecek' : messageStatuses.find((s) => s.key === m.status)!.label)
+const label = (m: Message) => (m.status === 'queued' && m.attempts > 0 ? 'Will retry' : messageStatuses.find((s) => s.key === m.status)!.label)
 
 export function Recipients({ id, active }: { id: string; active: boolean }) {
   const [status, setStatus] = useState('')
@@ -43,21 +43,21 @@ export function Recipients({ id, active }: { id: string; active: boolean }) {
   return (
     <section className="recipients">
       <div className="stage-head">
-        <h2>Alıcılar</h2>
+        <h2>Recipients</h2>
         <label className="person">
-          Durum
+          Status
           <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0) }}>
-            <option value="">Tümü</option>
+            <option value="">All</option>
             {filters.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </label>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {rows?.length === 0 && <p className="hint">Bu durumda mesaj yok.</p>}
+      {rows?.length === 0 && <p className="hint">No messages with this status.</p>}
       {!!rows?.length && (
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Alıcı tablosu">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Recipient table">
           <table>
-            <thead><tr><th>Alıcı</th><th>Kanal</th><th>Durum</th><th className="n">Deneme</th><th>İzin</th></tr></thead>
+            <thead><tr><th>Recipient</th><th>Channel</th><th>Status</th><th className="n">Attempts</th><th>Consent</th></tr></thead>
             <tbody>
               {rows.map((m) => (
                 <tr key={m.id}>
@@ -66,8 +66,8 @@ export function Recipients({ id, active }: { id: string; active: boolean }) {
                   <td><span className={`dot k-${m.status}`} />{label(m)}{m.error && m.error !== label(m) && <small>{m.error}</small>}</td>
                   <td className="n">{m.attempts}</td>
                   <td>{m.consent
-                    ? <button className="link" disabled={busy === m.id} onClick={() => withdraw(m)} aria-label={`${m.name}, ${channelName[m.channel]} iznini geri çek`}>Geri çek</button>
-                    : 'Yok'}</td>
+                    ? <button className="link" disabled={busy === m.id} onClick={() => withdraw(m)} aria-label={`Withdraw ${channelName[m.channel]} consent for ${m.name}`}>Withdraw</button>
+                    : 'None'}</td>
                 </tr>
               ))}
             </tbody>
@@ -76,9 +76,9 @@ export function Recipients({ id, active }: { id: string; active: boolean }) {
       )}
       {(page > 0 || rows?.length === PAGE) && (
         <div className="pager">
-          <button className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Önceki</button>
-          <span>Sayfa {page + 1}</span>
-          <button className="secondary" disabled={rows?.length !== PAGE} onClick={() => setPage(page + 1)}>Sonraki</button>
+          <button className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+          <span>Page {page + 1}</span>
+          <button className="secondary" disabled={rows?.length !== PAGE} onClick={() => setPage(page + 1)}>Next</button>
         </div>
       )}
     </section>

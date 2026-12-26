@@ -61,10 +61,10 @@ func (p Provider) Send(ctx context.Context, m Message) result {
 	req.Header.Set("Idempotency-Key", m.ID.String())
 	resp, err := p.Client.Do(req)
 	if err != nil {
-		return result{outcome: outcomeNoAnswer, detail: "Sağlayıcıdan yanıt alınamadı"}
+		return result{outcome: outcomeNoAnswer, detail: "No answer from the provider"}
 	}
 	defer resp.Body.Close()
-	detail := fmt.Sprintf("Sağlayıcı HTTP %d döndü", resp.StatusCode)
+	detail := fmt.Sprintf("The provider returned HTTP %d", resp.StatusCode)
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		d, ok := retryAfter(resp.Header, time.Now())
@@ -79,7 +79,7 @@ func (p Provider) Send(ctx context.Context, m Message) result {
 		ID string `json:"id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&accepted); err != nil {
-		return result{outcome: outcomeNoAnswer, detail: "Sağlayıcının yanıtı yarım kaldı"}
+		return result{outcome: outcomeNoAnswer, detail: "The provider response was cut off"}
 	}
 	return result{outcome: outcomeSent, providerID: accepted.ID}
 }

@@ -25,7 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const example = "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
+const example = "Remind users in Istanbul who added a product to their cart in the last 30 days but did not make a purchase about our 30% discount. Keep it friendly but short."
 
 type event struct {
 	name string
@@ -132,7 +132,7 @@ func TestWholeFlow(t *testing.T) {
 	}
 	path := "/api/campaigns/" + d.ID.String()
 
-	d.Content.SMSBody = "Selam {{first_name}}, %30 indirim seni bekliyor!"
+	d.Content.SMSBody = "Hello {{first_name}}, 30% off is waiting for you!"
 	var edited detail
 	if code := c.do("PATCH", path, map[string]any{"version": d.Version, "channels": d.Channels, "content": d.Content}, &edited); code != 200 {
 		t.Fatal(code)
@@ -184,9 +184,9 @@ func TestComposeFailuresAreStoredAndExplained(t *testing.T) {
 		err  error
 		want string
 	}{
-		"api error": {&llm.APIError{Message: "Claude şu an yoğun, biraz sonra tekrar dene", Cause: secret}, "yoğun"},
-		"refusal":   {llm.ErrRefused, "reddetti"},
-		"other":     {secret, "tekrar dene"},
+		"api error": {&llm.APIError{Message: "Claude is busy right now, try again in a moment", Cause: secret}, "busy"},
+		"refusal":   {llm.ErrRefused, "declined"},
+		"other":     {secret, "try again"},
 	} {
 		d, _ := start(t, pool, failing{c.err}).compose(example)
 		if d.Status != campaign.Failed || !strings.Contains(d.Message, c.want) || strings.Contains(d.Message, "secret") {
@@ -200,9 +200,9 @@ func TestBriefsThatNeedTheMarketer(t *testing.T) {
 	dbtest.User(t, pool, "Ali", "Ankara", false, false)
 	c := start(t, pool, llm.Mock{})
 	for brief, want := range map[string]string{
-		"Güzel bir kampanya yapalım":              "Kime göndermek",
-		"İzmir'deki kullanıcılara haber ver":      "uyan kullanıcı yok",
-		"Ankara'daki kullanıcılara haber verelim": "iletişim izni vermemiş",
+		"Let us run a nice campaign":          "who this should go to",
+		"Share the news with users in Izmir":  "No users match",
+		"Share the news with users in Ankara": "none of them has consented",
 	} {
 		if d, _ := c.compose(brief); d.Status != campaign.NeedsInput || !strings.Contains(d.Message, want) {
 			t.Errorf("%s: %s %q", brief, d.Status, d.Message)
@@ -214,7 +214,7 @@ func TestBadRequests(t *testing.T) {
 	pool := dbtest.New(t)
 	u := dbtest.User(t, pool, "Ali", "Ankara", true, true)
 	c := start(t, pool, llm.Mock{})
-	d, _ := c.compose("Tüm kullanıcılara haber ver")
+	d, _ := c.compose("Share the news with all users")
 	camp := "/api/campaigns/" + d.ID.String()
 	user := fmt.Sprintf("/api/users/%d/consent", u)
 	type m = map[string]any

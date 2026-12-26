@@ -86,16 +86,16 @@ func (e *APIError) Error() string { return e.Message }
 func (e *APIError) Unwrap() error { return e.Cause }
 
 func explain(err error) error {
-	msg := "Claude'a ulaşılamadı, tekrar dene"
+	msg := "could not reach Claude, try again"
 	var api *anthropic.Error
 	if errors.As(err, &api) {
 		switch api.StatusCode {
 		case 401, 403:
-			msg = "Claude API anahtarı geçersiz veya yetkisiz, ANTHROPIC_API_KEY değerini kontrol et"
+			msg = "the Claude API key is invalid or not authorized, check ANTHROPIC_API_KEY"
 		case 429, 529:
-			msg = "Claude şu an yoğun, biraz sonra tekrar dene"
+			msg = "Claude is busy right now, try again in a moment"
 		default:
-			msg = fmt.Sprintf("Claude isteği başarısız oldu (HTTP %d)", api.StatusCode)
+			msg = fmt.Sprintf("the Claude request failed (HTTP %d)", api.StatusCode)
 		}
 	}
 	return &APIError{msg, err}

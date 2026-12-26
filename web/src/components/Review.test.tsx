@@ -5,17 +5,17 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api, ApiError, type Campaign } from '../api'
 import { Review } from './Review'
 
-const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'İzmir' }
+const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'Izmir' }
 const campaign: Campaign = {
   id: 'c1', brief: 'b', status: 'draft', llm: 'mock', message: '', analysis: null, channels: ['sms', 'email'],
-  content: { sms_body: 'Merhaba {{first_name}}', email_subject: 'Konu', email_body: 'Selam' },
+  content: { sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Hello' },
   version: 1, created_at: '2026-01-01T00:00:00Z', approved_at: null, completed_at: null, rule_text: [],
   audience: { matched: 10, sms: 6, email: 8, none: 1, longest: vars, sample: [vars] }, issues: [],
 }
 
 function Harness({ initial = campaign }: { initial?: Campaign }) {
   const [c, set] = useState(initial)
-  return c.status === 'sending' ? <p>gönderiliyor</p> : <Review campaign={c} onChange={set} />
+  return c.status === 'sending' ? <p>sending now</p> : <Review campaign={c} onChange={set} />
 }
 
 beforeEach(() => {
@@ -28,45 +28,45 @@ const button = (name: RegExp | string) => screen.getByRole('button', { name })
 
 test('nothing is sent without a second, explicit confirmation', async () => {
   render(<Harness />)
-  await userEvent.click(button('Onayla ve gönder'))
+  await userEvent.click(button('Approve and send'))
   expect(api.approve).not.toHaveBeenCalled()
-  screen.getByText(/geri alınamaz/)
-  await userEvent.click(button('14 mesajı gönder'))
+  screen.getByText(/cannot be undone/)
+  await userEvent.click(button('Send 14 messages'))
   expect(api.approve).toHaveBeenCalledExactlyOnceWith('c1', 1)
-  await screen.findByText('gönderiliyor')
+  await screen.findByText('sending now')
 })
 
 test('an edit made right before approval is saved first, and that version is approved', async () => {
   render(<Harness />)
-  await userEvent.type(screen.getByLabelText('SMS metni'), '!')
-  screen.getByText('Merhaba Ayşe!')
-  await userEvent.click(button('Onayla ve gönder'))
-  await userEvent.click(button('14 mesajı gönder'))
-  await screen.findByText('gönderiliyor')
-  expect(vi.mocked(api.edit).mock.lastCall?.[3].sms_body).toBe('Merhaba {{first_name}}!')
+  await userEvent.type(screen.getByLabelText('SMS text'), '!')
+  screen.getByText('Hi Ayşe!')
+  await userEvent.click(button('Approve and send'))
+  await userEvent.click(button('Send 14 messages'))
+  await screen.findByText('sending now')
+  expect(vi.mocked(api.edit).mock.lastCall?.[3].sms_body).toBe('Hi {{first_name}}!')
   expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length)
 })
 
 test('turning a channel off changes the total', async () => {
   render(<Harness />)
   await userEvent.click(screen.getByRole('switch', { name: /SMS/ }))
-  await userEvent.click(button('Onayla ve gönder'))
-  button('8 mesajı gönder')
-  expect(screen.getByRole<HTMLInputElement>('switch', { name: /E-posta/ }).disabled).toBe(true)
+  await userEvent.click(button('Approve and send'))
+  button('Send 8 messages')
+  expect(screen.getByRole<HTMLInputElement>('switch', { name: /Email/ }).disabled).toBe(true)
 })
 
 test('blocking issues prevent approval', () => {
-  render(<Harness initial={{ ...campaign, issues: [{ field: 'sms_body', message: 'Bağlantı uydurma', blocking: true }] }} />)
-  screen.getByText('Bağlantı uydurma')
-  expect((button('Onayla ve gönder') as HTMLButtonElement).disabled).toBe(true)
+  render(<Harness initial={{ ...campaign, issues: [{ field: 'sms_body', message: 'Invented link', blocking: true }] }} />)
+  screen.getByText('Invented link')
+  expect((button('Approve and send') as HTMLButtonElement).disabled).toBe(true)
 })
 
 test('a conflict is explained and nothing is approved', async () => {
-  vi.mocked(api.edit).mockRejectedValue(new ApiError('Kampanya değişti', 409))
+  vi.mocked(api.edit).mockRejectedValue(new ApiError('The campaign changed', 409))
   render(<Harness />)
-  await userEvent.type(screen.getByLabelText('Konu'), 'x')
-  await waitFor(() => screen.getByText(/Kampanya değişti/), { timeout: 2000 })
-  button('Sayfayı yenile')
-  await userEvent.click(button('Onayla ve gönder')).catch(() => undefined)
+  await userEvent.type(screen.getByLabelText('Subject'), 'x')
+  await waitFor(() => screen.getByText(/The campaign changed/), { timeout: 2000 })
+  button('Refresh the page')
+  await userEvent.click(button('Approve and send')).catch(() => undefined)
   expect(api.approve).not.toHaveBeenCalled()
 })

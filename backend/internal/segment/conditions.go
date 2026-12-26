@@ -15,7 +15,7 @@ type Everyone struct {
 
 func (*Everyone) normalize() error { return nil }
 func (*Everyone) sql(*args) string { return "TRUE" }
-func (*Everyone) describe() string { return "tüm kullanıcılar" }
+func (*Everyone) describe() string { return "all users" }
 
 type City struct {
 	Type   string   `json:"type"`
@@ -25,16 +25,16 @@ type City struct {
 
 func (c *City) normalize() error {
 	if c.Op != "in" && c.Op != "not_in" {
-		return fmt.Errorf("şehir koşulunda geçersiz işlem %q", c.Op)
+		return fmt.Errorf("invalid city operator %q", c.Op)
 	}
 	if len(c.Values) == 0 || len(c.Values) > len(Cities) {
-		return errors.New("şehir listesi boş veya çok uzun")
+		return errors.New("the city list is empty or too long")
 	}
 	var out []string
 	for _, v := range c.Values {
 		name, ok := CanonicalCity(v)
 		if !ok {
-			return fmt.Errorf("bilinmeyen şehir %q", v)
+			return fmt.Errorf("unknown city %q", v)
 		}
 		if !slices.Contains(out, name) {
 			out = append(out, name)
@@ -55,9 +55,9 @@ func (c *City) sql(a *args) string {
 func (c *City) describe() string {
 	list := strings.Join(c.Values, ", ")
 	if c.Op == "not_in" {
-		return "şehri " + list + " olmayan"
+		return "does not live in " + list
 	}
-	return "şehri " + list + " olan"
+	return "lives in " + list
 }
 
 type Gender struct {
@@ -67,16 +67,16 @@ type Gender struct {
 
 func (g *Gender) normalize() error {
 	if g.Value != "female" && g.Value != "male" {
-		return fmt.Errorf("geçersiz cinsiyet %q", g.Value)
+		return fmt.Errorf("invalid gender %q", g.Value)
 	}
 	return nil
 }
 func (g *Gender) sql(a *args) string { return "u.gender = " + a.bind(g.Value) }
 func (g *Gender) describe() string {
 	if g.Value == "female" {
-		return "kadın"
+		return "female"
 	}
-	return "erkek"
+	return "male"
 }
 
 type Age struct {
@@ -85,7 +85,7 @@ type Age struct {
 	Max  *int   `json:"max"`
 }
 
-func (c *Age) normalize() error { return checkRange("yaş", c.Min, c.Max, 0, 120) }
+func (c *Age) normalize() error { return checkRange("age", c.Min, c.Max, 0, 120) }
 
 func (c *Age) sql(a *args) string {
 	var p []string
@@ -98,7 +98,7 @@ func (c *Age) sql(a *args) string {
 	return strings.Join(p, " AND ")
 }
 
-func (c *Age) describe() string { return describeRange(c.Min, c.Max, "", " yaş") }
+func (c *Age) describe() string { return "aged " + describeRange(c.Min, c.Max, "") }
 
 // Event is about behaviour: did (or did not) do something in a time window.
 type Event struct {
@@ -110,35 +110,35 @@ type Event struct {
 	MinCount   int     `json:"min_count"`
 }
 
-var eventNames = map[string][2]string{ // performed, not performed
-	"visit":       {"siteyi ziyaret eden", "siteyi ziyaret etmeyen"},
-	"add_to_cart": {"sepete ürün ekleyen", "sepete ürün eklemeyen"},
-	"purchase":    {"alışveriş yapan", "alışveriş yapmayan"},
+var eventNames = map[string][2]string{ // past tense, base form
+	"visit":       {"visited the site", "visit the site"},
+	"add_to_cart": {"added to cart", "add to cart"},
+	"purchase":    {"made a purchase", "make a purchase"},
 }
 
-// Categories maps a product category to its Turkish label.
+// Categories maps a product category to its label.
 var Categories = map[string]string{
-	"electronics": "elektronik", "fashion": "giyim", "beauty": "kozmetik",
-	"home": "ev ve yaşam", "sports": "spor", "books": "kitap",
+	"electronics": "electronics", "fashion": "fashion", "beauty": "beauty",
+	"home": "home and living", "sports": "sports", "books": "books",
 }
 
 func (e *Event) normalize() error {
 	if _, ok := eventNames[e.Event]; !ok {
-		return fmt.Errorf("bilinmeyen davranış %q", e.Event)
+		return fmt.Errorf("unknown event %q", e.Event)
 	}
 	if e.Category != nil {
 		if _, ok := Categories[*e.Category]; !ok {
-			return fmt.Errorf("bilinmeyen kategori %q", *e.Category)
+			return fmt.Errorf("unknown category %q", *e.Category)
 		}
 	}
 	if err := checkDays(e.WithinDays); err != nil {
 		return err
 	}
 	if e.MinCount < 1 || e.MinCount > 1000 {
-		return errors.New("davranış sayısı 1 ile 1000 arasında olmalı")
+		return errors.New("min_count must be between 1 and 1000")
 	}
 	if !e.Performed && e.MinCount != 1 {
-		return errors.New("'yapmadı' koşulunda sayı 1 olmalı")
+		return errors.New("min_count must be 1 when performed is false")
 	}
 	return nil
 }
@@ -162,24 +162,20 @@ func (e *Event) sql(a *args) string {
 }
 
 func (e *Event) describe() string {
-	var p []string
+	names := eventNames[e.Event]
+	text := names[0]
 	switch {
-	case e.WithinDays != nil:
-		p = append(p, fmt.Sprintf("son %d günde", *e.WithinDays))
+	case !e.Performed && e.WithinDays == nil:
+		text = "never " + names[0]
 	case !e.Performed:
-		p = append(p, "hiç")
-	}
-	if e.MinCount > 1 {
-		p = append(p, fmt.Sprintf("en az %d kez", e.MinCount))
+		text = "did not " + names[1]
+	case e.MinCount > 1:
+		text += fmt.Sprintf(" at least %d times", e.MinCount)
 	}
 	if e.Category != nil {
-		p = append(p, Categories[*e.Category]+" kategorisinde")
+		text += " in " + Categories[*e.Category]
 	}
-	name := eventNames[e.Event][0]
-	if !e.Performed {
-		name = eventNames[e.Event][1]
-	}
-	return strings.Join(append(p, name), " ")
+	return text + describeWindow(e.WithinDays)
 }
 
 type TotalSpend struct {
@@ -193,7 +189,7 @@ func (c *TotalSpend) normalize() error {
 	if err := checkDays(c.WithinDays); err != nil {
 		return err
 	}
-	return checkRange("harcama", c.Min, c.Max, 0, 100_000_000)
+	return checkRange("spend", c.Min, c.Max, 0, 100_000_000)
 }
 
 func (c *TotalSpend) sql(a *args) string {
@@ -213,11 +209,7 @@ func (c *TotalSpend) sql(a *args) string {
 }
 
 func (c *TotalSpend) describe() string {
-	prefix := "toplam harcaması "
-	if c.WithinDays != nil {
-		prefix = fmt.Sprintf("son %d gündeki harcaması ", *c.WithinDays)
-	}
-	return describeRange(c.Min, c.Max, prefix, " TL")
+	return "spent " + describeRange(c.Min, c.Max, " TL") + describeWindow(c.WithinDays)
 }
 
 type Signup struct {
@@ -227,7 +219,7 @@ type Signup struct {
 }
 
 func (c *Signup) normalize() error {
-	return checkRange("üyelik süresi", c.MinDaysAgo, c.MaxDaysAgo, 0, maxDays)
+	return checkRange("signup", c.MinDaysAgo, c.MaxDaysAgo, 0, maxDays)
 }
 
 func (c *Signup) sql(a *args) string {
@@ -244,43 +236,50 @@ func (c *Signup) sql(a *args) string {
 func (c *Signup) describe() string {
 	switch {
 	case c.MinDaysAgo == nil:
-		return fmt.Sprintf("son %d günde üye olan", *c.MaxDaysAgo)
+		return fmt.Sprintf("signed up in the last %d days", *c.MaxDaysAgo)
 	case c.MaxDaysAgo == nil:
-		return fmt.Sprintf("en az %d gündür üye olan", *c.MinDaysAgo)
+		return fmt.Sprintf("signed up at least %d days ago", *c.MinDaysAgo)
 	default:
-		return fmt.Sprintf("%d ile %d gün önce üye olan", *c.MinDaysAgo, *c.MaxDaysAgo)
+		return fmt.Sprintf("signed up %d to %d days ago", *c.MinDaysAgo, *c.MaxDaysAgo)
 	}
 }
 
 func checkDays(d *int) error {
 	if d != nil && (*d < 1 || *d > maxDays) {
-		return fmt.Errorf("gün sayısı 1 ile %d arasında olmalı", maxDays)
+		return fmt.Errorf("the number of days must be between 1 and %d", maxDays)
 	}
 	return nil
 }
 
 func checkRange(name string, lo, hi *int, floor, ceil int) error {
 	if lo == nil && hi == nil {
-		return fmt.Errorf("%s koşulunda alt veya üst sınır gerekli", name)
+		return fmt.Errorf("%s needs a lower or an upper bound", name)
 	}
 	for _, v := range []*int{lo, hi} {
 		if v != nil && (*v < floor || *v > ceil) {
-			return fmt.Errorf("%s değeri %d ile %d arasında olmalı", name, floor, ceil)
+			return fmt.Errorf("%s must be between %d and %d", name, floor, ceil)
 		}
 	}
 	if lo != nil && hi != nil && *lo > *hi {
-		return fmt.Errorf("%s alt sınırı üst sınırdan büyük", name)
+		return fmt.Errorf("the lower bound of %s is above the upper bound", name)
 	}
 	return nil
 }
 
-func describeRange(lo, hi *int, prefix, unit string) string {
+func describeRange(lo, hi *int, unit string) string {
 	switch {
 	case hi == nil:
-		return fmt.Sprintf("%sen az %d%s", prefix, *lo, unit)
+		return fmt.Sprintf("at least %d%s", *lo, unit)
 	case lo == nil:
-		return fmt.Sprintf("%sen fazla %d%s", prefix, *hi, unit)
+		return fmt.Sprintf("at most %d%s", *hi, unit)
 	default:
-		return fmt.Sprintf("%s%d-%d%s", prefix, *lo, *hi, unit)
+		return fmt.Sprintf("%d to %d%s", *lo, *hi, unit)
 	}
+}
+
+func describeWindow(days *int) string {
+	if days == nil {
+		return ""
+	}
+	return fmt.Sprintf(" in the last %d days", *days)
 }

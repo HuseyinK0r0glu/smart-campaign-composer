@@ -17,6 +17,7 @@ import (
 
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/segment"
 
 	"github.com/jackc/pgx/v5"
@@ -32,6 +33,7 @@ type Case struct {
 	Decision    string         `json:"decision"` // default "ok"
 	Rule        []segmentGroup `json:"rule"`
 	Channels    []string       `json:"channels"`
+	Language    string         `json:"language"`     // of the copy; default "en"
 	MustContain string         `json:"must_contain"` // must appear in every used channel
 	BeyondMock  bool           `json:"beyond_mock"`  // the mock LLM is not expected to manage this one
 }
@@ -56,6 +58,9 @@ func Cases() ([]Case, error) {
 		if cases[i].Decision == "" {
 			cases[i].Decision = "ok"
 		}
+		if cases[i].Language == "" {
+			cases[i].Language = i18n.EN
+		}
 	}
 	return cases, err
 }
@@ -67,7 +72,7 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 	defer func() { r.Took = time.Since(start) }()
 	problem := func(format string, a ...any) { r.Problems = append(r.Problems, fmt.Sprintf(format, a...)) }
 
-	a, err := c.Analyze(ctx, tc.Brief)
+	a, err := c.Analyze(ctx, tc.Brief, i18n.EN)
 	if err != nil {
 		problem("analysis: %v", err)
 		return r
@@ -102,21 +107,24 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 	r.Wanted = len(wantIDs)
 	r.Precision, r.Recall = ratio(hit, len(gotIDs)), ratio(hit, len(wantIDs))
 	if r.Precision < 1 || r.Recall < 1 {
-		problem("different audience: selected %d, want %d, in common %d; rule: %v", len(gotIDs), len(wantIDs), hit, a.Rule.Describe())
+		problem("different audience: selected %d, want %d, in common %d; rule: %v", len(gotIDs), len(wantIDs), hit, a.Rule.Describe(i18n.EN))
 	}
 	if !slices.Equal(a.Channels, tc.Channels) {
 		problem("channels %v, want %v", a.Channels, tc.Channels)
 	}
+	if a.Language != tc.Language {
+		problem("copy language %s, want %s", a.Language, tc.Language)
+	}
 
-	// 15 characters, the longest name personalization can produce here.
-	longest := content.Vars{FirstName: content.NameFallback, LastName: "Erdoğan", City: "Afyonkarahisar"}
+	// The longest name personalization can produce here.
+	longest := content.Vars{FirstName: i18n.NameFallback(a.Language), LastName: "Erdoğan", City: "Afyonkarahisar"}
 	d, issues, err := c.Write(ctx, tc.Brief, a, longest, composer.Sink{Delta: func(string, string) {}, Reset: func() {}})
 	if err != nil {
 		problem("content: %v", err)
 		return r
 	}
 	for _, i := range issues {
-		problem("content: %s", i.Message)
+		problem("content: %v", i.Message)
 	}
 	texts := map[string]string{content.SMS: d.SMSBody, content.Email: d.EmailSubject + "\n" + d.EmailBody}
 	for _, ch := range a.Channels {

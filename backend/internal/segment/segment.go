@@ -38,7 +38,8 @@ type spec interface {
 	// normalize validates the condition and canonicalizes its values in place.
 	normalize() error
 	sql(*args) string
-	describe() string
+	// describe returns the condition in English or Turkish.
+	describe(lang string) string
 }
 
 // Condition is a tagged union over the spec types, discriminated by "type".
@@ -140,12 +141,13 @@ func (r Rule) Compile() (string, []any, error) {
 	return "(" + strings.Join(groups, " OR ") + ")", a.vals, nil
 }
 
-// Describe returns the rule in plain English: one list of phrases per group.
-func (r Rule) Describe() [][]string {
+// Describe returns the rule in plain English or Turkish: one list of phrases per
+// group.
+func (r Rule) Describe(lang string) [][]string {
 	out := make([][]string, len(r.AnyOf))
 	for i, g := range r.AnyOf {
 		for _, c := range g.AllOf {
-			out[i] = append(out[i], c.describe())
+			out[i] = append(out[i], c.describe(lang))
 		}
 	}
 	return out

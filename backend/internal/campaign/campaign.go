@@ -11,6 +11,7 @@ import (
 
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/segment"
 
 	"github.com/google/uuid"
@@ -32,16 +33,19 @@ const (
 const composeTimeout = 5 * time.Minute
 
 var (
-	ErrNotFound = errors.New("campaign not found")
-	ErrVersion  = errors.New("the campaign changed while you were viewing it, refresh the page and check the latest version")
-	ErrState    = errors.New("the campaign is not in the right state for this action")
-	ErrNobody   = errors.New("nobody in this audience has consented to the selected channels")
+	ErrNotFound = i18n.New("campaign not found")
+	ErrVersion  = i18n.New("the campaign changed while you were viewing it, refresh the page and check the latest version")
+	ErrState    = i18n.New("the campaign is not in the right state for this action")
+	ErrNobody   = i18n.New("nobody in this audience has consented to the selected channels")
 )
 
 // InvalidError carries the content issues that block an approval.
 type InvalidError struct{ Issues []content.Issue }
 
-func (InvalidError) Error() string { return "the content is not ready for approval" }
+var errInvalid = i18n.New("the content is not ready for approval")
+
+func (InvalidError) Error() string { return errInvalid.Error() }
+func (InvalidError) Unwrap() error { return errInvalid }
 
 type Campaign struct {
 	ID          uuid.UUID          `json:"id"`
@@ -61,7 +65,15 @@ type Campaign struct {
 
 // Issues checks the content against the channel limits and the brief.
 func (c Campaign) Issues(longest content.Vars) []content.Issue {
-	return composer.Check(c.Brief, c.AddedLinks, c.Content, c.Channels, longest)
+	return composer.Check(c.Brief, c.AddedLinks, c.Content, c.Channels, longest, c.Language())
+}
+
+// Language is the language the copy is written in.
+func (c Campaign) Language() string {
+	if c.Analysis == nil {
+		return i18n.EN
+	}
+	return c.Analysis.Language
 }
 
 // Audience is who a rule reaches right now.
@@ -113,7 +125,7 @@ func get(ctx context.Context, q querier, id uuid.UUID, suffix string) (Campaign,
 }
 
 func (s Store) Get(ctx context.Context, id uuid.UUID) (Campaign, error) {
-	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'failed', message = 'Preparation was interrupted, try again.', updated_at = now()
+	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'failed', updated_at = now()
 		WHERE id = $1 AND status = 'composing' AND updated_at < now() - $2::interval`, id, composeTimeout)
 	if err != nil {
 		return Campaign{}, err
@@ -194,8 +206,8 @@ func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []s
 }
 
 // Audience counts who the rule reaches. The consent split is computed here, not
-// by the model.
-func (s Store) Audience(ctx context.Context, rule segment.Rule) (Audience, error) {
+// by the model. lang is the language of the copy.
+func (s Store) Audience(ctx context.Context, rule segment.Rule, lang string) (Audience, error) {
 	where, args, err := rule.Compile()
 	if err != nil {
 		return Audience{}, err
@@ -209,7 +221,7 @@ func (s Store) Audience(ctx context.Context, rule segment.Rule) (Audience, error
 		       COALESCE((array_agg(last_name ORDER BY char_length(last_name) DESC))[1], ''),
 		       COALESCE((array_agg(city ORDER BY char_length(city) DESC))[1], '')
 		FROM (SELECT u.*, COALESCE(NULLIF(trim(u.first_name), ''), $%d) AS name FROM users u WHERE %s) t`, n+1, where),
-		append(slices.Clone(args), content.NameFallback)...).
+		append(slices.Clone(args), i18n.NameFallback(lang))...).
 		Scan(&a.Matched, &a.SMS, &a.Email, &a.None, &a.Longest.FirstName, &a.Longest.LastName, &a.Longest.City)
 	if err != nil {
 		return a, err
@@ -256,11 +268,11 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 		var rows [][]any
 		for _, r := range recipients {
 			if r.sms {
-				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, content.SMS, r.phone, "", content.Render(c.Content.SMSBody, r.vars)})
+				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, content.SMS, r.phone, "", content.Render(c.Content.SMSBody, r.vars, c.Language())})
 			}
 			if r.email {
 				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, content.Email, r.address,
-					content.Render(c.Content.EmailSubject, r.vars), content.Render(c.Content.EmailBody, r.vars)})
+					content.Render(c.Content.EmailSubject, r.vars, c.Language()), content.Render(c.Content.EmailBody, r.vars, c.Language())})
 			}
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"messages"},
@@ -304,7 +316,7 @@ func loadRecipients(ctx context.Context, tx pgx.Tx, c Campaign) ([]recipient, co
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (recipient, error) {
 		var r recipient
 		err := row.Scan(&r.id, &r.vars.FirstName, &r.vars.LastName, &r.vars.City, &r.phone, &r.address, &r.sms, &r.email)
-		longer(&longest.FirstName, content.Render("{{first_name}}", r.vars))
+		longer(&longest.FirstName, content.Render("{{first_name}}", r.vars, c.Language()))
 		longer(&longest.LastName, r.vars.LastName)
 		longer(&longest.City, r.vars.City)
 		return r, err

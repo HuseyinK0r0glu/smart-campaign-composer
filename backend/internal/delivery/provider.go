@@ -24,7 +24,7 @@ const (
 type result struct {
 	outcome    string
 	providerID string
-	detail     string
+	detail     string // a code; the UI words it in the reader's language
 	retryAfter time.Duration
 	hasRetry   bool
 }
@@ -61,10 +61,10 @@ func (p Provider) Send(ctx context.Context, m Message) result {
 	req.Header.Set("Idempotency-Key", m.ID.String())
 	resp, err := p.Client.Do(req)
 	if err != nil {
-		return result{outcome: outcomeNoAnswer, detail: "No answer from the provider"}
+		return result{outcome: outcomeNoAnswer, detail: "no_answer"}
 	}
 	defer resp.Body.Close()
-	detail := fmt.Sprintf("The provider returned HTTP %d", resp.StatusCode)
+	detail := fmt.Sprintf("http_%d", resp.StatusCode)
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		d, ok := retryAfter(resp.Header, time.Now())
@@ -79,7 +79,7 @@ func (p Provider) Send(ctx context.Context, m Message) result {
 		ID string `json:"id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&accepted); err != nil {
-		return result{outcome: outcomeNoAnswer, detail: "The provider response was cut off"}
+		return result{outcome: outcomeNoAnswer, detail: "cut_off"}
 	}
 	return result{outcome: outcomeSent, providerID: accepted.ID}
 }

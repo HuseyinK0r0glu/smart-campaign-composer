@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/llm"
 	"campaign-composer/internal/segment"
 )
@@ -28,7 +29,7 @@ const (
 )
 
 // ErrInvalidOutput means the model's answer failed validation even after a repair.
-var ErrInvalidOutput = errors.New("the AI could not produce a valid result, make the brief a little clearer and try again")
+var ErrInvalidOutput = i18n.New("the AI could not produce a valid result, make the brief a little clearer and try again")
 
 // Analysis is the validated reading of a brief.
 type Analysis struct {
@@ -36,6 +37,7 @@ type Analysis struct {
 	Message  string       `json:"message"`
 	Rule     segment.Rule `json:"rule"`
 	Channels []string     `json:"channels"`
+	Language string       `json:"language"` // of the copy; decides how a missing name is filled
 	Offer    string       `json:"offer"`
 	Tone     string       `json:"tone"`
 	Notes    []string     `json:"notes"`
@@ -55,15 +57,16 @@ func CleanBrief(s string) (string, error) {
 		return r
 	}, s))
 	if n := utf8.RuneCountInString(s); n < minBrief || n > maxBrief {
-		return "", fmt.Errorf("the brief must be between %d and %d characters", minBrief, maxBrief)
+		return "", i18n.New("the brief must be between %d and %d characters", minBrief, maxBrief)
 	}
 	return s, nil
 }
 
-// Analyze extracts the audience rule from the brief.
-func (c Composer) Analyze(ctx context.Context, brief string) (Analysis, error) {
-	user := quoteBrief(brief)
-	req := llm.Request{Task: llm.TaskSegment, System: segmentSystem, User: user, Schema: segmentSchema()}
+// Analyze extracts the audience rule from the brief. The brief can be in either
+// language; lang is the one the marketer reads.
+func (c Composer) Analyze(ctx context.Context, brief, lang string) (Analysis, error) {
+	user := segmentUser(brief, lang)
+	req := llm.Request{Task: llm.TaskSegment, Lang: lang, System: segmentSystem, User: user, Schema: segmentSchema()}
 	for range attempts {
 		out, err := c.LLM.Generate(ctx, req, nil)
 		if errors.Is(err, llm.ErrIncomplete) {
@@ -96,6 +99,9 @@ func parseAnalysis(out string) (Analysis, error) {
 	case decisionOK:
 	default:
 		return a, fmt.Errorf("invalid decision %q", a.Decision)
+	}
+	if !slices.Contains(i18n.Languages, a.Language) {
+		return a, fmt.Errorf("invalid language %q", a.Language)
 	}
 	var channels []string
 	for _, ch := range content.Channels {
@@ -143,13 +149,13 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest c
 			continue
 		}
 		draft, have = d.Normalize(), true
-		issues = Check(brief, nil, draft, a.Channels, longest)
+		issues = Check(brief, nil, draft, a.Channels, longest, a.Language)
 		if len(issues) == 0 {
 			return draft, issues, nil
 		}
 		problems := make([]string, len(issues))
 		for j, is := range issues {
-			problems[j] = is.Field + ": " + is.Message
+			problems[j] = is.Field + ": " + is.Message.Error()
 		}
 		req.User = withRepair(user, out, problems)
 	}
@@ -160,8 +166,8 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest c
 }
 
 // Check runs every content rule: channel limits and faithfulness to the brief.
-func Check(brief string, addedLinks []string, d content.Draft, channels []string, longest content.Vars) []content.Issue {
-	return append(content.Validate(d, channels, longest), content.Grounding(brief, addedLinks, d, channels)...)
+func Check(brief string, addedLinks []string, d content.Draft, channels []string, longest content.Vars, lang string) []content.Issue {
+	return append(content.Validate(d, channels, longest, lang), content.Grounding(brief, addedLinks, d, channels)...)
 }
 
 func decodeStrict(s string, v any) error {

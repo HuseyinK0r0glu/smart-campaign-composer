@@ -39,7 +39,7 @@ func run() error {
 		return err
 	}
 	model := config.LLM(0)
-	fmt.Printf("Model: %s\n\n%-18s %-6s %9s %9s %7s\n", model.Name(), "case", "result", "precision", "recall", "time")
+	fmt.Printf("Model: %s\n\n%-22s %-6s %9s %9s %7s\n", model.Name(), "case", "result", "precision", "recall", "time")
 	passed := 0
 	for _, c := range cases {
 		r := eval.Run(ctx, composer.Composer{LLM: model}, pool, c)
@@ -48,7 +48,7 @@ func run() error {
 			mark = "pass"
 			passed++
 		}
-		fmt.Printf("%-18s %-6s %9.2f %9.2f %6.1fs\n", c.ID, mark, r.Precision, r.Recall, r.Took.Round(100*time.Millisecond).Seconds())
+		fmt.Printf("%-22s %-6s %9.2f %9.2f %6.1fs\n", c.ID, mark, r.Precision, r.Recall, r.Took.Round(100*time.Millisecond).Seconds())
 		for _, p := range r.Problems {
 			fmt.Println("    -", p)
 		}

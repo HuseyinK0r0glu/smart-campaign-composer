@@ -3,12 +3,13 @@
 package content
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"campaign-composer/internal/i18n"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -50,41 +51,39 @@ type Vars struct {
 	City      string `json:"city"`
 }
 
-// NameFallback replaces a missing first name.
-const NameFallback = "valued customer"
-
 var (
 	placeholder = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
 	varNames    = []string{"first_name", "last_name", "city"}
 )
 
-func (v Vars) get(name string) string {
+func (v Vars) get(name, lang string) string {
 	switch name {
 	case "first_name":
 		if strings.TrimSpace(v.FirstName) == "" {
-			return NameFallback
+			return i18n.NameFallback(lang)
 		}
 		return v.FirstName
 	case "last_name":
 		return v.LastName
 	default:
-		return v.City
+		return i18n.City(v.City, lang)
 	}
 }
 
 // Render fills in the placeholders in a single pass: a value that itself looks
-// like a placeholder is inserted literally and never expanded.
-func Render(tmpl string, v Vars) string {
+// like a placeholder is inserted literally and never expanded. lang is the
+// language the message is written in.
+func Render(tmpl string, v Vars, lang string) string {
 	return placeholder.ReplaceAllStringFunc(tmpl, func(m string) string {
-		return v.get(placeholder.FindStringSubmatch(m)[1])
+		return v.get(placeholder.FindStringSubmatch(m)[1], lang)
 	})
 }
 
 // Issue is a problem with a draft. Blocking issues prevent approval.
 type Issue struct {
-	Field    string `json:"field"`
-	Message  string `json:"message"`
-	Blocking bool   `json:"blocking"`
+	Field    string
+	Message  *i18n.Msg
+	Blocking bool
 }
 
 // Blocking reports whether any issue prevents approval.
@@ -95,40 +94,38 @@ func Blocking(issues []Issue) bool {
 // Validate checks a draft against the channel limits. longest holds the longest
 // value of each variable in the audience: a limit that only holds before
 // personalization is not a limit.
-func Validate(d Draft, channels []string, longest Vars) []Issue {
+func Validate(d Draft, channels []string, longest Vars, lang string) []Issue {
 	issues := []Issue{}
-	add := func(field, format string, a ...any) {
-		issues = append(issues, Issue{field, fmt.Sprintf(format, a...), true})
-	}
-	check := func(field, label, text string, limit int) {
+	add := func(field string, m *i18n.Msg) { issues = append(issues, Issue{field, m, true}) }
+	check := func(field string, label *i18n.Msg, text string, limit int) {
 		if text == "" {
-			add(field, "%s cannot be empty.", label)
+			add(field, i18n.New("%s cannot be empty.", label))
 			return
 		}
 		for _, m := range placeholder.FindAllStringSubmatch(text, -1) {
 			if !slices.Contains(varNames, m[1]) {
-				add(field, "{{%s}} is not recognised. Available: {{first_name}}, {{last_name}}, {{city}}.", m[1])
+				add(field, i18n.New("{{%s}} is not recognised. Available: {{first_name}}, {{last_name}}, {{city}}.", m[1]))
 			}
 		}
 		if rest := placeholder.ReplaceAllString(text, ""); strings.Contains(rest, "{{") || strings.Contains(rest, "}}") {
-			add(field, "A personalization bracket is not closed.")
+			add(field, i18n.New("A personalization bracket is not closed."))
 		}
 		if strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) {
-			add(field, "Contains an invisible control character.")
+			add(field, i18n.New("Contains an invisible control character."))
 		}
-		if n := utf8.RuneCountInString(Render(text, longest)); n > limit {
-			add(field, "Comes to %d characters with the longest name; the limit is %d.", n, limit)
+		if n := utf8.RuneCountInString(Render(text, longest, lang)); n > limit {
+			add(field, i18n.New("Comes to %d characters with the longest name; the limit is %d.", n, limit))
 		}
 	}
 	if slices.Contains(channels, SMS) {
-		check("sms_body", "The SMS text", d.SMSBody, MaxSMS)
+		check("sms_body", i18n.New("SMS text"), d.SMSBody, MaxSMS)
 	}
 	if slices.Contains(channels, Email) {
-		check("email_subject", "The email subject", d.EmailSubject, MaxSubject)
+		check("email_subject", i18n.New("Email subject"), d.EmailSubject, MaxSubject)
 		if strings.Contains(d.EmailSubject, "\n") {
-			add("email_subject", "The email subject must be a single line.")
+			add("email_subject", i18n.New("The email subject must be a single line."))
 		}
-		check("email_body", "The email body", d.EmailBody, MaxEmail)
+		check("email_body", i18n.New("Email body"), d.EmailBody, MaxEmail)
 	}
 	return issues
 }
@@ -159,12 +156,12 @@ func Grounding(brief string, addedLinks []string, d Draft, channels []string) []
 	check := func(field, text string) {
 		for _, l := range linkRe.FindAllString(text, -1) {
 			if !strings.Contains(sources, strings.ToLower(strings.TrimRight(l, ".,;:!?"))) {
-				issues = append(issues, Issue{field, fmt.Sprintf("Contains a link that is not in the brief: %s", l), true})
+				issues = append(issues, Issue{field, i18n.New("Contains a link that is not in the brief: %s", l), true})
 			}
 		}
 		for _, n := range numberRe.FindAllString(linkRe.ReplaceAllString(text, ""), -1) {
 			if !known[plain(n)] {
-				issues = append(issues, Issue{field, fmt.Sprintf("Contains a number that is not in the brief: %s. Check that it is correct.", n), false})
+				issues = append(issues, Issue{field, i18n.New("Contains a number that is not in the brief: %s. Check that it is correct.", n), false})
 			}
 		}
 	}

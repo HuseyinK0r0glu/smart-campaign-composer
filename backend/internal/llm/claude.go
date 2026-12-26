@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"campaign-composer/internal/i18n"
+
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
@@ -78,24 +80,24 @@ func (c *Claude) Generate(ctx context.Context, req Request, onText func(string))
 // APIError is a failed API call. Error returns a message for the marketer; the
 // cause is available through Unwrap for the logs.
 type APIError struct {
-	Message string
+	Message *i18n.Msg
 	Cause   error
 }
 
-func (e *APIError) Error() string { return e.Message }
+func (e *APIError) Error() string { return e.Message.Error() }
 func (e *APIError) Unwrap() error { return e.Cause }
 
 func explain(err error) error {
-	msg := "could not reach Claude, try again"
+	msg := i18n.New("could not reach Claude, try again")
 	var api *anthropic.Error
 	if errors.As(err, &api) {
 		switch api.StatusCode {
 		case 401, 403:
-			msg = "the Claude API key is invalid or not authorized, check ANTHROPIC_API_KEY"
+			msg = i18n.New("the Claude API key is invalid or not authorized, check ANTHROPIC_API_KEY")
 		case 429, 529:
-			msg = "Claude is busy right now, try again in a moment"
+			msg = i18n.New("Claude is busy right now, try again in a moment")
 		default:
-			msg = fmt.Sprintf("the Claude request failed (HTTP %d)", api.StatusCode)
+			msg = i18n.New("the Claude request failed (HTTP %d)", api.StatusCode)
 		}
 	}
 	return &APIError{msg, err}

@@ -91,7 +91,7 @@ func TestAudienceSemantics(t *testing.T) {
 		"new members":           {`{"type":"signup","min_days_ago":null,"max_days_ago":7}`, 3},
 		"old members":           {`{"type":"signup","min_days_ago":7,"max_days_ago":null}`, 0},
 	} {
-		a, err := Store{pool}.Audience(ctx, rule(t, c.conds))
+		a, err := Store{pool}.Audience(ctx, rule(t, c.conds), "en")
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		} else if a.Matched != c.want {
@@ -99,11 +99,11 @@ func TestAudienceSemantics(t *testing.T) {
 		}
 	}
 
-	a, _ := Store{pool}.Audience(ctx, rule(t, `{"type":"everyone"}`))
+	a, _ := Store{pool}.Audience(ctx, rule(t, `{"type":"everyone"}`), "tr")
 	if a.SMS != 2 || a.Email != 1 || a.None != 1 {
 		t.Errorf("consent split wrong: %+v", a)
 	}
-	if a.Longest.FirstName != content.NameFallback {
+	if a.Longest.FirstName != "değerli müşterimiz" {
 		t.Errorf("a missing name must count with its fallback: %+v", a.Longest)
 	}
 	if len(a.Sample) != 2 {

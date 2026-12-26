@@ -19,6 +19,7 @@ import (
 	"campaign-composer/internal/db"
 	"campaign-composer/internal/db/dbtest"
 	"campaign-composer/internal/delivery"
+	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/llm"
 	"campaign-composer/internal/mockprovider"
 
@@ -33,14 +34,15 @@ type event struct {
 }
 
 type client struct {
-	t   *testing.T
-	url string
+	t    *testing.T
+	url  string
+	lang string
 }
 
 func start(t *testing.T, pool *pgxpool.Pool, model llm.Client) client {
 	srv := httptest.NewServer(API{campaign.Store{DB: pool}, composer.Composer{LLM: model}}.Handler())
 	t.Cleanup(srv.Close)
-	return client{t, srv.URL}
+	return client{t, srv.URL, "en"}
 }
 
 func (c client) do(method, path string, body, out any) int {
@@ -48,6 +50,7 @@ func (c client) do(method, path string, body, out any) int {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(method, c.url+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", c.lang)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
@@ -68,6 +71,7 @@ func (c client) events(method, path string, body any) []event {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, method, c.url+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", c.lang)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
@@ -184,7 +188,7 @@ func TestComposeFailuresAreStoredAndExplained(t *testing.T) {
 		err  error
 		want string
 	}{
-		"api error": {&llm.APIError{Message: "Claude is busy right now, try again in a moment", Cause: secret}, "busy"},
+		"api error": {&llm.APIError{Message: i18n.New("Claude is busy right now, try again in a moment"), Cause: secret}, "busy"},
 		"refusal":   {llm.ErrRefused, "declined"},
 		"other":     {secret, "try again"},
 	} {
@@ -241,5 +245,43 @@ func TestBadRequests(t *testing.T) {
 	resp, err := http.Post(c.url+camp+"/approve", "text/plain", strings.NewReader(`{"version":1}`))
 	if err != nil || resp.StatusCode != 415 {
 		t.Errorf("a cross-site form post must be refused: %v %v", resp.StatusCode, err)
+	}
+}
+
+// The interface language and the language of the copy are independent.
+func TestLanguages(t *testing.T) {
+	pool := dbtest.New(t)
+	dbtest.User(t, pool, "", "Istanbul", true, true)
+	c := start(t, pool, llm.Mock{})
+	c.lang = "tr-TR,tr;q=0.9"
+
+	d, _ := c.compose("Tell users in Istanbul about our 30% discount")
+	if d.RuleText[0][0] != "şehri İstanbul olan" || !strings.HasPrefix(d.Content.SMSBody, "Hi ") || d.Audience.Longest.FirstName != "valued customer" {
+		t.Fatalf("%v %+v %+v", d.RuleText, d.Content, d.Audience)
+	}
+	var body map[string]any
+	if code := c.do("POST", "/api/campaigns", map[string]string{"brief": "x"}, &body); code != 422 || body["error"] != "Brief 10 ile 1000 karakter arasında olmalı." {
+		t.Fatal(code, body)
+	}
+
+	c.lang = "en"
+	d, _ = c.compose("İstanbul'daki kullanıcılara %30 indirim haberi ver")
+	if d.RuleText[0][0] != "lives in Istanbul" || !strings.HasPrefix(d.Content.SMSBody, "Merhaba ") {
+		t.Fatalf("%v %+v", d.RuleText, d.Content)
+	}
+	path := "/api/campaigns/" + d.ID.String()
+	c.lang = "tr"
+	var edited detail
+	c.do("PATCH", path, map[string]any{"version": 1, "channels": []string{"sms"}, "content": content.Draft{SMSBody: "{{first_name}} {{city}} {{x}}"}}, &edited)
+	if len(edited.Issues) != 1 || !strings.Contains(edited.Issues[0].Message, "tanınmıyor") {
+		t.Fatalf("%+v", edited.Issues)
+	}
+	c.do("PATCH", path, map[string]any{"version": 2, "channels": []string{"sms"}, "content": content.Draft{SMSBody: "{{first_name}} {{city}}"}}, nil)
+	if code := c.do("POST", path+"/approve", map[string]int{"version": 3}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	var text string
+	if err := pool.QueryRow(context.Background(), "SELECT body FROM messages").Scan(&text); err != nil || text != "değerli müşterimiz İstanbul" {
+		t.Fatal(text, err)
 	}
 }

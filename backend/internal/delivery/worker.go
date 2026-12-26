@@ -143,7 +143,7 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 		case paused:
 			continue
 		case noConsent:
-			save(func(c context.Context) error { return w.settleUnsent(c, m, "skipped", "Consent withdrawn") })
+			save(func(c context.Context) error { return w.settleUnsent(c, m, "skipped", "consent_withdrawn") })
 			return
 		}
 		if slot.Expired() {
@@ -180,7 +180,7 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 			slog.Error("pause channel", "channel", m.Channel, "err", err)
 		}
 		if m.Throttles >= maxThrottles {
-			return w.settleUnsent(ctx, m, "failed", "The provider stayed busy")
+			return w.settleUnsent(ctx, m, "failed", "busy")
 		}
 		return w.queue.Requeue(ctx, m, delay, res.detail)
 
@@ -206,7 +206,7 @@ func (w *Worker) settleUnsent(ctx context.Context, m Message, status, reason str
 	if m.Ambiguous {
 		id, found, err := w.provider.Lookup(ctx, m)
 		if err != nil {
-			return w.queue.Settle(ctx, m, "unknown", "", reason+"; delivery could not be confirmed")
+			return w.queue.Settle(ctx, m, "unknown", "", reason+" unconfirmed")
 		}
 		if found {
 			return w.queue.Settle(ctx, m, "sent", id, "")

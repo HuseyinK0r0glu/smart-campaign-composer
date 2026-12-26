@@ -19,6 +19,7 @@ const (
 // Request is a single structured-output call.
 type Request struct {
 	Task   Task
+	Lang   string // language for text aimed at the marketer; the prompt says so too
 	System string
 	User   string
 	Schema map[string]any

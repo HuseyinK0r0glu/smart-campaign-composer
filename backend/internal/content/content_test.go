@@ -7,13 +7,16 @@ import (
 
 func TestRender(t *testing.T) {
 	v := Vars{FirstName: "Ayşe", LastName: "Kaya", City: "Izmir"}
-	if got := Render("Hi {{first_name}} {{ last_name }}, {{city}}!", v); got != "Hi Ayşe Kaya, Izmir!" {
+	if got := Render("Hi {{first_name}} {{ last_name }}, {{city}}!", v, "en"); got != "Hi Ayşe Kaya, Izmir!" {
 		t.Fatal(got)
 	}
-	if got := Render("Hi {{first_name}}", Vars{}); got != "Hi "+NameFallback {
+	if got := Render("Hi {{first_name}}", Vars{}, "en"); got != "Hi valued customer" {
 		t.Fatal(got)
 	}
-	if got := Render("{{first_name}}", Vars{FirstName: "{{city}}", City: "X"}); got != "{{city}}" {
+	if got := Render("Merhaba {{first_name}}, {{city}}", Vars{City: "Izmir"}, "tr"); got != "Merhaba değerli müşterimiz, İzmir" {
+		t.Fatal(got)
+	}
+	if got := Render("{{first_name}}", Vars{FirstName: "{{city}}", City: "X"}, "en"); got != "{{city}}" {
 		t.Fatalf("values must not be expanded again, got %q", got)
 	}
 }
@@ -21,10 +24,10 @@ func TestRender(t *testing.T) {
 func TestSMSLimitAppliesAfterPersonalization(t *testing.T) {
 	body := "{{first_name}}" + strings.Repeat("ş", 152)
 	d := Draft{SMSBody: body}
-	if is := Validate(d, []string{SMS}, Vars{FirstName: "Muhammed"}); len(is) != 0 { // 8 + 152 = 160
+	if is := Validate(d, []string{SMS}, Vars{FirstName: "Muhammed"}, "en"); len(is) != 0 { // 8 + 152 = 160
 		t.Fatalf("exactly 160 must pass: %v", is)
 	}
-	if is := Validate(d, []string{SMS}, Vars{FirstName: "Muhammedi"}); !Blocking(is) {
+	if is := Validate(d, []string{SMS}, Vars{FirstName: "Muhammedi"}, "en"); !Blocking(is) {
 		t.Fatal("161 characters must be rejected")
 	}
 }
@@ -48,7 +51,7 @@ func TestValidate(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			is := Validate(c.d, c.ch, Vars{FirstName: "Ali"})
+			is := Validate(c.d, c.ch, Vars{FirstName: "Ali"}, "en")
 			if c.field == "" && len(is) > 0 {
 				t.Fatalf("unexpected issues: %v", is)
 			}

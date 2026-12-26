@@ -2,31 +2,24 @@ package httpapi
 
 import (
 	"errors"
-	"unicode"
 
 	"campaign-composer/internal/composer"
+	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/llm"
 )
 
 // publicError returns a message that is safe and useful to show. Details stay
 // in the server log.
-func publicError(err error) string {
+func publicError(err error, lang string) string {
 	var api *llm.APIError
 	switch {
 	case errors.As(err, &api):
-		return sentence(api)
+		return i18n.Text(api.Message, lang)
 	case errors.Is(err, llm.ErrRefused):
-		return "The AI declined to answer this request. Change the brief and try again."
+		return i18n.New("The AI declined to answer this request. Change the brief and try again.").In(lang)
 	case errors.Is(err, composer.ErrInvalidOutput):
-		return sentence(err)
+		return i18n.Text(err, lang)
 	default:
-		return "The campaign could not be prepared, try again."
+		return i18n.New("The campaign could not be prepared, try again.").In(lang)
 	}
-}
-
-// sentence turns an error string into a sentence.
-func sentence(err error) string {
-	r := []rune(err.Error())
-	r[0] = unicode.ToUpper(r[0])
-	return string(r) + "."
 }

@@ -118,7 +118,7 @@ func (s Store) SetConsent(ctx context.Context, userID int64, channel string, gra
 		}
 		// An ambiguous message may already have been delivered. The worker settles
 		// it with a status lookup instead of a resend.
-		_, err = tx.Exec(ctx, `UPDATE messages SET status = 'skipped', last_error = 'Consent withdrawn', updated_at = now()
+		_, err = tx.Exec(ctx, `UPDATE messages SET status = 'skipped', last_error = 'consent_withdrawn', updated_at = now()
 			WHERE user_id = $1 AND channel = $2 AND status = 'queued' AND NOT ambiguous`, userID, channel)
 		return err
 	})

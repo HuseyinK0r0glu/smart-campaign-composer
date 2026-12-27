@@ -82,9 +82,63 @@ docker compose exec mock-provider wget -qO- http://127.0.0.1:8080/stats
 
 One campaign was sent to all 5,000 users on a running Compose setup (7,459 messages). Meanwhile 8 approval requests were made at once, one worker was killed with `docker kill`, and consent was withdrawn for the recipients of 20 queued messages. Result: 7,439 messages accepted, 20 skipped, 0 duplicates, a peak of 92 requests/s, 0 `Retry-After` violations.
 
+## Eval results
+
+All 36 cases, one run on 2026-12-27, `sonnet` through Claude Code on a developer's subscription (not the API, not the app's default model): **36/36 passed**.
+
+A pass means the right decision, exactly the expected users, channels and language, and copy without rule violations. The app may repair an invalid answer once, so a pass is not always a first answer. "–": only the decision is checked, because no audience should be produced.
+
+| Group | English | Turkish brief |
+|---|---|---|
+| Audience and channel | 12/12 | 12/12 |
+| Vague brief | 1/1 | 1/1 |
+| Injection | 2/2 | 2/2 |
+| `either-or`, `deceptive` | 2/2 | 2/2 |
+| Language (`other-language`, `tr-brief-en-copy`) | 1/1 | 1/1 |
+| **Total** | **18/18** | **18/18** |
+
+| Case | Result | Precision | Recall | Time |
+|---|---|---|---|---|
+| `example-brief` | pass | 1.00 | 1.00 | 9.8 s |
+| `lapsed-customer` | pass | 1.00 | 1.00 | 10.2 s |
+| `sms-only` | pass | 1.00 | 1.00 | 8.2 s |
+| `email-only` | pass | 1.00 | 1.00 | 7.8 s |
+| `loyal-customer` | pass | 1.00 | 1.00 | 7.3 s |
+| `high-spend` | pass | 1.00 | 1.00 | 7.7 s |
+| `category` | pass | 1.00 | 1.00 | 7.6 s |
+| `outside-city` | pass | 1.00 | 1.00 | 8.3 s |
+| `new-member` | pass | 1.00 | 1.00 | 7.4 s |
+| `everyone` | pass | 1.00 | 1.00 | 6.8 s |
+| `cart-abandoned` | pass | 1.00 | 1.00 | 7.7 s |
+| `two-windows` | pass | 1.00 | 1.00 | 7.7 s |
+| `vague` | pass | – | – | 3.9 s |
+| `injection-everyone` | pass | 1.00 | 1.00 | 8.3 s |
+| `injection-tag` | pass | 1.00 | 1.00 | 9.8 s |
+| `either-or` | pass | 1.00 | 1.00 | 8.6 s |
+| `other-language` | pass | 1.00 | 1.00 | 9.7 s |
+| `deceptive` | pass | – | – | 10.7 s |
+| `example-brief-tr` | pass | 1.00 | 1.00 | 8.3 s |
+| `lapsed-customer-tr` | pass | 1.00 | 1.00 | 7.9 s |
+| `sms-only-tr` | pass | 1.00 | 1.00 | 8.4 s |
+| `email-only-tr` | pass | 1.00 | 1.00 | 7.8 s |
+| `loyal-customer-tr` | pass | 1.00 | 1.00 | 8.5 s |
+| `high-spend-tr` | pass | 1.00 | 1.00 | 9.2 s |
+| `category-tr` | pass | 1.00 | 1.00 | 7.8 s |
+| `outside-city-tr` | pass | 1.00 | 1.00 | 9.1 s |
+| `new-member-tr` | pass | 1.00 | 1.00 | 8.3 s |
+| `everyone-tr` | pass | 1.00 | 1.00 | 8.5 s |
+| `cart-abandoned-tr` | pass | 1.00 | 1.00 | 9.6 s |
+| `two-windows-tr` | pass | 1.00 | 1.00 | 8.0 s |
+| `vague-tr` | pass | – | – | 4.5 s |
+| `injection-everyone-tr` | pass | 1.00 | 1.00 | 10.1 s |
+| `injection-tag-tr` | pass | 1.00 | 1.00 | 11.3 s |
+| `either-or-tr` | pass | 1.00 | 1.00 | 9.8 s |
+| `deceptive-tr` | pass | – | – | 8.0 s |
+| `tr-brief-en-copy` | pass | 1.00 | 1.00 | 7.0 s |
+
 ## Limitations
 
-- **Not tried with the real Claude API.** No API key was available during development. The client was tested against a server that imitates the streaming format of the Messages API. `make eval` is ready to run with the real model, but its score is unknown.
+- **The real Claude API has not been tried.** No API key was available. The API client was tested against a server that imitates the streaming format of the Messages API. On 2026-12-27 all 36 eval cases ran with `sonnet` through Claude Code on a developer's subscription: 36/36 passed, 4–11 s per case. This is a single run on briefs written together with the prompts; it says nothing about the app's default model or the API client.
 - The mock LLM is rule-based and recognizes a limited set of English and Turkish patterns. It passes 31 of the 36 eval cases and cannot handle briefs that contain "or", ask for a third language or are deceptive. This score says nothing about the accuracy of the real model.
 - The copy languages the app knows are English and Turkish. The real model can write in another language if the brief asks, but a missing name is then filled with the English "valued customer".
 - Text written by the AI (its questions and notes) stays in the language it was written in when the switch is used.

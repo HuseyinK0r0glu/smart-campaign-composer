@@ -109,3 +109,31 @@ test('switching the language reloads the texts but keeps unsaved edits', async (
   expect(document.documentElement.lang).toBe('tr')
   expect(localStorage.getItem('lang')).toBe('tr')
 })
+
+test('the campaign list is filtered and sorted by the server', async () => {
+  const asked: string[] = []
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url === '/api/meta') return Response.json({ llm: 'mock', mock: true })
+    asked.push(url.split('?')[1] ?? '')
+    const campaigns = url.includes('q=x') ? [] : [{ id: 'c1', brief: 'Izmir campaign', status: 'completed', created_at: base.created_at, total: 5, sent: 4 }]
+    return Response.json({ campaigns, counts: { completed: 1, draft: 2 }, page_size: 25 })
+  })
+  await open('/campaigns')
+  await screen.findByRole('link', { name: 'Izmir campaign' })
+  screen.getByText('4 / 5 sent')
+  expect(screen.getByRole('columnheader', { name: 'Created' }).getAttribute('aria-sort')).toBe('descending')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Status' }))
+  expect(asked.at(-1)).toBe('sort=status&order=asc')
+  await userEvent.click(screen.getByRole('button', { name: 'Status' }))
+  expect(asked.at(-1)).toBe('sort=status&order=desc')
+  await userEvent.click(screen.getByRole('button', { name: /Awaiting approval/ }))
+  expect(asked.at(-1)).toContain('status=draft')
+  await userEvent.selectOptions(screen.getByLabelText('Created', { selector: 'select' }), 'Last 7 days')
+  expect(asked.at(-1)).toContain('days=7')
+  await userEvent.type(screen.getByLabelText('Search briefs'), 'x')
+  await screen.findByText('No campaigns match these filters.')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await screen.findByRole('link', { name: 'Izmir campaign' })
+  expect(asked.at(-1)).toBe('')
+})

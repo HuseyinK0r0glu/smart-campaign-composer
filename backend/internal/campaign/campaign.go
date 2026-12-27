@@ -134,29 +134,6 @@ func (s Store) Get(ctx context.Context, id uuid.UUID) (Campaign, error) {
 	return get(ctx, s.DB, id, "")
 }
 
-// Summary is a row of the campaign list.
-type Summary struct {
-	ID        uuid.UUID `json:"id"`
-	Brief     string    `json:"brief"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
-	Total     int       `json:"total"`
-	Sent      int       `json:"sent"`
-}
-
-func (s Store) List(ctx context.Context) ([]Summary, error) {
-	rows, err := s.DB.Query(ctx, `
-		SELECT c.id, c.brief, c.status, c.created_at, m.total, m.sent
-		FROM (SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 50) c
-		CROSS JOIN LATERAL (SELECT count(*) AS total, count(*) FILTER (WHERE status = 'sent') AS sent
-		                    FROM messages WHERE campaign_id = c.id) m
-		ORDER BY c.created_at DESC`)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Summary])
-}
-
 // Finish ends composing without a draft: a question for the marketer or a failure.
 func (s Store) Finish(ctx context.Context, id uuid.UUID, status, message string, a *composer.Analysis) error {
 	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = $2, message = $3, analysis = $4, updated_at = now()

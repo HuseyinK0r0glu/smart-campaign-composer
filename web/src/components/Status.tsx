@@ -1,4 +1,19 @@
+import type { ReactNode } from 'react'
 import type { CampaignStatus } from '../api'
 import { useT } from '../i18n'
+import { Icon } from './Icon'
 
-export const Status = ({ value }: { value: CampaignStatus }) => <span className={`status status-${value}`}>{useT().status[value]}</span>
+const icons: Record<CampaignStatus, ReactNode> = {
+  composing: <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2" />,
+  draft: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  needs_input: <><path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" /><path d="M9 10.5h6" /></>,
+  failed: <path d="M6 6l12 12M18 6L6 18" />,
+  sending: <path d="M21 3L10 14M21 3l-7 18-4-7-7-4z" />,
+  completed: <path d="M4.5 12.5l5 5 10-11" />,
+}
+
+export const StatusIcon = ({ value }: { value: CampaignStatus }) => <Icon>{icons[value]}</Icon>
+
+export const Status = ({ value }: { value: CampaignStatus }) => (
+  <span className={`status status-${value}`}><StatusIcon value={value} />{useT().status[value]}</span>
+)

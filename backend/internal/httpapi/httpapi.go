@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -110,7 +111,13 @@ func (a API) meta(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (a API) list(w http.ResponseWriter, r *http.Request) {
-	list, err := a.Store.List(r.Context())
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	days, _ := strconv.Atoi(q.Get("days"))
+	list, err := a.Store.List(r.Context(), campaign.ListOptions{
+		Status: q.Get("status"), Search: strings.TrimSpace(q.Get("q")), Sort: q.Get("sort"), Asc: q.Get("order") == "asc",
+		Days: min(max(days, 0), 3650), Page: min(max(page, 0), 100_000),
+	})
 	respond(w, r, list, err)
 }
 

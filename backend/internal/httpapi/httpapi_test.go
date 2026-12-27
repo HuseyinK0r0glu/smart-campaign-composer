@@ -167,9 +167,9 @@ func TestWholeFlow(t *testing.T) {
 	if len(rows) == 0 || rows[0].Status != "sent" {
 		t.Fatalf("%+v", rows)
 	}
-	var list []campaign.Summary
-	c.do("GET", "/api/campaigns", nil, &list)
-	if len(list) != 1 || list[0].Sent != list[0].Total {
+	var list campaign.ListPage
+	c.do("GET", "/api/campaigns?status=completed&q=ISTANBUL&days=1&sort=status&order=asc", nil, &list)
+	if len(list.Campaigns) != 1 || list.Campaigns[0].Sent != list.Campaigns[0].Total || list.Counts["completed"] != 1 {
 		t.Fatalf("%+v", list)
 	}
 }

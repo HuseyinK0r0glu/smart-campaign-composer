@@ -28,7 +28,11 @@ const en = {
 
   cannotOpen: 'The campaign could not be opened', editBrief: 'Edit the brief', prepareAgain: 'Prepare again',
   noCampaigns: 'No campaigns yet. Your first one will appear here once you write a brief.',
-  sentOf: (sent: string, total: string) => `${sent} / ${total} sent`,
+  sentOf: (sent: string, total: string) => `${sent} / ${total} sent`, nothingSent: 'Nothing sent',
+  noMatches: 'No campaigns match these filters.', clearFilters: 'Clear filters', filterStatus: 'Filter by status',
+  search: 'Search briefs', period: 'Created', pages: 'Pages',
+  periods: [['', 'Any time'], ['1', 'Last 24 hours'], ['7', 'Last 7 days'], ['30', 'Last 30 days']],
+  listColumns: { brief: 'Brief', status: 'Status', messages: 'Messages', date: 'Created' },
   status: {
     composing: 'Preparing', draft: 'Awaiting approval', needs_input: 'Needs input', failed: 'Could not prepare', sending: 'Sending', completed: 'Completed',
   } as Record<CampaignStatus, string>,
@@ -95,7 +99,11 @@ const tr: typeof en = {
 
   cannotOpen: 'Kampanya açılamadı', editBrief: "Brief'i düzenle", prepareAgain: 'Tekrar hazırla',
   noCampaigns: "Henüz kampanya yok. İlk brief'ini yazdığında burada görünecek.",
-  sentOf: (sent, total) => `${sent} / ${total} gönderildi`,
+  sentOf: (sent, total) => `${sent} / ${total} gönderildi`, nothingSent: 'Gönderim yok',
+  noMatches: 'Bu filtrelere uyan kampanya yok.', clearFilters: 'Filtreleri temizle', filterStatus: 'Duruma göre filtrele',
+  search: "Brief'lerde ara", period: 'Oluşturulma', pages: 'Sayfalar',
+  periods: [['', 'Tüm zamanlar'], ['1', 'Son 24 saat'], ['7', 'Son 7 gün'], ['30', 'Son 30 gün']],
+  listColumns: { brief: 'Brief', status: 'Durum', messages: 'Mesajlar', date: 'Oluşturulma' },
   status: {
     composing: 'Hazırlanıyor', draft: 'Onay bekliyor', needs_input: 'Bilgi gerekiyor', failed: 'Hazırlanamadı', sending: 'Gönderiliyor', completed: 'Tamamlandı',
   },

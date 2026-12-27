@@ -30,7 +30,11 @@ export type Campaign = {
   issues: Issue[]
 }
 
+/** In the order of how much they need the marketer. */
+export const campaignStatuses: CampaignStatus[] = ['needs_input', 'draft', 'failed', 'composing', 'sending', 'completed']
+
 export type Summary = { id: string; brief: string; status: CampaignStatus; created_at: string; total: number; sent: number }
+export type CampaignList = { campaigns: Summary[]; counts: Partial<Record<CampaignStatus, number>>; page_size: number }
 
 export type Progress = {
   status: CampaignStatus
@@ -80,7 +84,7 @@ const json = async <T>(method: string, path: string, body?: unknown) => (await r
 
 export const api = {
   meta: () => json<{ llm: string; mock: boolean }>('GET', '/api/meta'),
-  list: () => json<Summary[]>('GET', '/api/campaigns'),
+  list: (query: string) => json<CampaignList>('GET', `/api/campaigns?${query}`),
   get: (id: string) => json<Campaign>('GET', `/api/campaigns/${id}`),
   edit: (id: string, version: number, channels: Channel[], content: Content) =>
     json<Campaign>('PATCH', `/api/campaigns/${id}`, { version, channels, content }),

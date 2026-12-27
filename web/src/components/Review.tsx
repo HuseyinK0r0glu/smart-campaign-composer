@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Campaign, type Channel, type Content, type Field, type Vars } from '../api'
 import { channelName, LIMITS, longestLength, nameFallback, num, smsParts, render, VARIABLES } from '../text'
 import { EmailPreview, SmsPreview } from './Preview'
+import { ChannelIcon } from './Status'
 import { useT } from '../i18n'
 
 const SAVE_DELAY = 700
@@ -108,7 +109,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
         <section className="channel" key={ch} aria-label={channelName(ch)}>
           <label className="channel-toggle">
             <input type="checkbox" role="switch" checked={uses(ch)} disabled={sending || (uses(ch) && edit.channels.length === 1)} onChange={() => toggle(ch)} />
-            <h3>{channelName(ch)}</h3>
+            <h3><ChannelIcon value={ch} />{channelName(ch)}</h3>
             <span>{uses(ch) ? t.toPeople(num(reach[ch])) : t.notSent}</span>
           </label>
           {uses(ch) && (

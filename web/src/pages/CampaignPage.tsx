@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { api, type Campaign } from '../api'
 import { AudiencePanel } from '../components/AudiencePanel'
 import { BriefForm } from '../components/BriefForm'
 import { Delivery } from '../components/Delivery'
 import { Drafting } from '../components/Drafting'
 import { Review } from '../components/Review'
+import { Icon } from '../components/Icon'
 import { Status } from '../components/Status'
 import { useCompose } from '../compose'
 import { when } from '../text'
@@ -61,31 +62,36 @@ function CampaignView({ id }: { id: string }) {
   const showAudience = status === 'composing' || !!rule?.length
 
   return (
-    <div className="page campaign">
-      <header className="campaign-head">
-        <div className="campaign-line">
-          <Status value={status} />
-          {campaign && <time dateTime={campaign.created_at}>{when(campaign.created_at)}</time>}
-        </div>
-        <h1 className="brief-text">{brief}</h1>
-      </header>
-      {status === 'needs_input' || status === 'failed' ? (
-        <section className="again">
-          <div className={status === 'failed' ? 'notice bad' : 'notice'} role="status"><p>{campaign?.message}</p></div>
-          <BriefForm initial={brief} label={t.editBrief} submit={t.prepareAgain} />
-        </section>
-      ) : (
-        <div className="workspace">
-          {showAudience && (
-            <AudiencePanel rule={rule} audience={campaign ? campaign.audience : live?.audience} analysis={campaign?.analysis ?? live?.analysis} />
-          )}
-          <div className="stage">
-            {status === 'composing' && <Drafting live={live} />}
-            {status === 'draft' && campaign && <Review campaign={campaign} onChange={setLoaded} />}
-            {(status === 'sending' || status === 'completed') && campaign && <Delivery campaign={campaign} onFinished={load} />}
+    <>
+      <header className="band campaign-head">
+        <div className="band-inner">
+          <Link to="/campaigns" className="back"><Icon><path d="M19 12H5M11 6l-6 6 6 6" /></Icon>{t.campaigns}</Link>
+          <h1 className="brief-text">{brief}</h1>
+          <div className="campaign-line">
+            <Status value={status} />
+            {campaign && <time dateTime={campaign.created_at}>{when(campaign.created_at)}</time>}
           </div>
         </div>
-      )}
-    </div>
+      </header>
+      <div className="page campaign">
+        {status === 'needs_input' || status === 'failed' ? (
+          <section className="again">
+            <div className={status === 'failed' ? 'notice bad' : 'notice'} role="status"><p>{campaign?.message}</p></div>
+            <BriefForm initial={brief} label={t.editBrief} submit={t.prepareAgain} />
+          </section>
+        ) : (
+          <div className="workspace">
+            {showAudience && (
+              <AudiencePanel rule={rule} audience={campaign ? campaign.audience : live?.audience} analysis={campaign?.analysis ?? live?.analysis} />
+            )}
+            <div className="stage">
+              {status === 'composing' && <Drafting live={live} />}
+              {status === 'draft' && campaign && <Review campaign={campaign} onChange={setLoaded} />}
+              {(status === 'sending' || status === 'completed') && campaign && <Delivery campaign={campaign} onFinished={load} />}
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   )
 }

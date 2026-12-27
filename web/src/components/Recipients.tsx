@@ -68,7 +68,7 @@ export function Recipients({ id, active }: { id: string; active: boolean }) {
                   <td><span className={`dot k-${m.status}`} />{label(m)}{m.error && messageError(m.error) !== label(m) && <small>{messageError(m.error)}</small>}</td>
                   <td className="n">{m.attempts}</td>
                   <td>{m.consent
-                    ? <button className="link" disabled={busy === m.id} onClick={() => withdraw(m)} aria-label={t.withdrawFor(m.name, channelName(m.channel))}>{t.withdraw}</button>
+                    ? <button className="quiet" disabled={busy === m.id} onClick={() => withdraw(m)} aria-label={t.withdrawFor(m.name, channelName(m.channel))}>{t.withdraw}</button>
                     : t.none}</td>
                 </tr>
               ))}

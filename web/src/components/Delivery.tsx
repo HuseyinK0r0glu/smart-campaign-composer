@@ -4,6 +4,7 @@ import { messageStatuses, channelName, num } from '../text'
 import { DotField } from './DotField'
 import { RateChart } from './RateChart'
 import { Recipients } from './Recipients'
+import { ChannelIcon } from './Status'
 import { useT } from '../i18n'
 
 const ALWAYS: MessageStatus[] = ['sent', 'queued']
@@ -72,7 +73,7 @@ function ChannelProgress({ channel, p }: { channel: Channel; p: Progress }) {
   const shown = messageStatuses.filter((s) => counts[s] || ALWAYS.includes(s))
   return (
     <section aria-label={channelName(channel)}>
-      <h3>{channelName(channel)}</h3>
+      <h3><ChannelIcon value={channel} />{channelName(channel)}</h3>
       <DotField counts={counts} />
       <dl className="legend">
         {shown.map((s) => (

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/logging"
 
@@ -43,100 +43,58 @@ type API struct {
 
 func (a API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/meta", a.meta)
-	mux.HandleFunc("GET /api/campaigns", a.list)
-	mux.HandleFunc("POST /api/campaigns", a.compose)
-	mux.HandleFunc("GET /api/campaigns/{id}", a.show)
-	mux.HandleFunc("PATCH /api/campaigns/{id}", a.edit)
-	mux.HandleFunc("POST /api/campaigns/{id}/approve", a.approve)
-	mux.HandleFunc("GET /api/campaigns/{id}/progress", a.progress)
-	mux.HandleFunc("GET /api/campaigns/{id}/messages", a.messages)
-	mux.HandleFunc("PUT /api/users/{id}/consent", a.consent)
+	contract.HandlerWithOptions(a, contract.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: badParameter})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { reply(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /readyz", a.ready)
 	mux.Handle("GET /metrics", promhttp.Handler())
 	return logRequests(mux)
 }
 
-// detail is a campaign with everything the review screen needs.
-type detail struct {
-	campaign.Campaign
-	RuleText [][]string         `json:"rule_text"`
-	Audience *campaign.Audience `json:"audience"`
-	Issues   []issue            `json:"issues"`
-}
-
-// issue is a content.Issue worded for the reader.
-type issue struct {
-	Field    string `json:"field"`
-	Message  string `json:"message"`
-	Blocking bool   `json:"blocking"`
-}
-
-func localize(issues []content.Issue, lang string) []issue {
-	out := make([]issue, len(issues))
-	for i, is := range issues {
-		out[i] = issue{is.Field, is.Message.In(lang), is.Blocking}
-	}
-	return out
-}
-
-func (a API) detail(ctx context.Context, id uuid.UUID, lang string) (detail, error) {
+// load returns a campaign with everything the review screen needs.
+func (a API) load(ctx context.Context, id uuid.UUID, lang string) (contract.Campaign, error) {
 	c, err := a.Store.Get(ctx, id)
 	if err != nil {
-		return detail{}, err
+		return contract.Campaign{}, err
 	}
-	d := detail{Campaign: c, RuleText: [][]string{}, Issues: []issue{}}
+	d := toCampaign(c, lang)
 	if c.Status == campaign.Failed && c.Message == "" { // its API instance went away
 		d.Message = i18n.New("Preparation was interrupted, try again.").In(lang)
 	}
-	if c.Analysis == nil || !c.Analysis.OK() {
-		return d, nil
-	}
-	d.RuleText = c.Analysis.Rule.Describe(lang)
-	if c.Status == campaign.Draft {
+	if c.Status == campaign.Draft && d.Analysis != nil {
 		aud, err := a.Store.Audience(ctx, c.Analysis.Rule, c.Language())
 		if err != nil {
 			return d, err
 		}
-		d.Audience = &aud
-		d.Issues = localize(c.Issues(aud.Longest), lang)
+		shown := toAudience(aud)
+		d.Audience = &shown
+		d.Issues = toIssues(c.Issues(aud.Longest), lang)
 	}
 	return d, nil
 }
 
-func (a API) meta(w http.ResponseWriter, _ *http.Request) {
+func (a API) GetMeta(w http.ResponseWriter, _ *http.Request) {
 	name := a.Composer.LLM.Name()
-	reply(w, 200, map[string]any{"llm": name, "mock": name == "mock"})
+	reply(w, 200, contract.Meta{Llm: name, Mock: name == "mock"})
 }
 
-func (a API) list(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	page, _ := strconv.Atoi(q.Get("page"))
-	days, _ := strconv.Atoi(q.Get("days"))
+func (a API) ListCampaigns(w http.ResponseWriter, r *http.Request, q contract.ListCampaignsParams) {
 	list, err := a.Store.List(r.Context(), campaign.ListOptions{
-		Status: q.Get("status"), Search: strings.TrimSpace(q.Get("q")), Sort: q.Get("sort"), Asc: q.Get("order") == "asc",
-		Days: min(max(days, 0), 3650), Page: min(max(page, 0), 100_000),
+		Status: value(q.Status), Search: strings.TrimSpace(value(q.Q)), Sort: value(q.Sort), Asc: value(q.Order) == contract.SortOrderAsc,
+		Days: min(max(value(q.Days), 0), 3650), Page: min(max(value(q.Page), 0), 100_000),
 	})
 	respond(w, r, list, err)
 }
 
-func (a API) show(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	d, err := a.detail(r.Context(), id, language(r))
+func (a API) GetCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	d, err := a.load(r.Context(), id, language(r))
 	respond(w, r, d, err)
 }
 
-// compose creates a campaign from a brief and streams the AI's work. Generation
+// CreateCampaign creates a campaign from a brief and streams the AI's work. Generation
 // does not stop when the browser goes away: the result is stored, so a reload
 // finds it instead of paying for a second generation.
-func (a API) compose(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Brief string `json:"brief"`
-	}
+func (a API) CreateCampaign(w http.ResponseWriter, r *http.Request) {
+	var in contract.CreateRequest
 	if !read(w, r, &in) {
 		return
 	}
@@ -158,7 +116,7 @@ func (a API) compose(w http.ResponseWriter, r *http.Request) {
 	slog.InfoContext(ctx, "brief received", "characters", utf8.RuneCountInString(brief), "interface", lang)
 	s := newStream(w)
 	defer s.close()
-	s.send("campaign", map[string]any{"id": id})
+	s.send("campaign", contract.CreatedEvent{Id: id})
 
 	status, message, analysis, err := a.runCompose(ctx, id, brief, lang, s)
 	if err != nil {
@@ -170,18 +128,18 @@ func (a API) compose(w http.ResponseWriter, r *http.Request) {
 			slog.ErrorContext(ctx, "finish compose", "err", err)
 		}
 	}
-	composeTotal.WithLabelValues(status).Inc()
+	composeTotal.WithLabelValues(string(status)).Inc()
 	slog.InfoContext(ctx, "brief finished", "status", status, "took", time.Since(start).Round(time.Millisecond))
-	d, err := a.detail(ctx, id, lang)
+	d, err := a.load(ctx, id, lang)
 	if err != nil {
 		slog.ErrorContext(ctx, "load composed campaign", "err", err)
-		s.send("error", map[string]string{"error": publicError(err, lang)})
+		s.send("error", contract.Error{Error: publicError(err, lang)})
 		return
 	}
 	s.send("done", d)
 }
 
-func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s *stream) (status, message string, an *composer.Analysis, err error) {
+func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s *stream) (status contract.CampaignStatus, message string, an *composer.Analysis, err error) {
 	analysis, err := a.Composer.Analyze(ctx, brief, lang)
 	if err != nil {
 		return "", "", nil, err
@@ -195,7 +153,7 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s
 	}
 	slog.InfoContext(ctx, "audience found", "matched", audience.Matched, "sms_consent", audience.SMS, "email_consent", audience.Email,
 		"no_consent", audience.None, "channels", analysis.Channels, "copy_language", analysis.Language)
-	s.send("audience", map[string]any{"analysis": analysis, "rule_text": analysis.Rule.Describe(lang), "audience": audience})
+	s.send("audience", contract.AudienceEvent{Analysis: toAnalysis(analysis), RuleText: analysis.Rule.Describe(lang), Audience: toAudience(audience)})
 	if audience.Matched == audience.None {
 		msg := i18n.New("No users match these criteria. Try a longer time window or remove a criterion.")
 		if audience.Matched > 0 {
@@ -204,7 +162,9 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s
 		return campaign.NeedsInput, msg.In(lang), &analysis, nil
 	}
 	draft, _, err := a.Composer.Write(ctx, brief, analysis, audience.Longest, composer.Sink{
-		Delta: func(field, text string) { s.send("delta", map[string]string{"field": field, "text": text}) },
+		Delta: func(field, text string) {
+			s.send("delta", contract.DeltaEvent{Field: contract.ContentField(field), Text: text})
+		},
 		Reset: func() { s.send("reset", struct{}{}) },
 	})
 	if err != nil {
@@ -213,22 +173,14 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s
 	return campaign.Draft, "", &analysis, a.Store.SaveDraft(ctx, id, analysis, draft)
 }
 
-func (a API) edit(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	var in struct {
-		Version  int           `json:"version"`
-		Channels []string      `json:"channels"`
-		Content  content.Draft `json:"content"`
-	}
+func (a API) EditCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	var in contract.EditRequest
 	if !read(w, r, &in) {
 		return
 	}
 	var channels []string
 	for _, ch := range content.Channels {
-		if slices.Contains(in.Channels, ch) {
+		if slices.Contains(in.Channels, contract.Channel(ch)) {
 			channels = append(channels, ch)
 		}
 	}
@@ -236,22 +188,16 @@ func (a API) edit(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, i18n.New("Select at least one channel."))
 		return
 	}
-	if _, err := a.Store.Edit(r.Context(), id, in.Version, channels, in.Content); err != nil {
+	if _, err := a.Store.Edit(r.Context(), id, in.Version, channels, fromContent(in.Content)); err != nil {
 		respond(w, r, nil, err)
 		return
 	}
-	d, err := a.detail(r.Context(), id, language(r))
+	d, err := a.load(r.Context(), id, language(r))
 	respond(w, r, d, err)
 }
 
-func (a API) approve(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	var in struct {
-		Version int `json:"version"`
-	}
+func (a API) ApproveCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	var in contract.ApproveRequest
 	if !read(w, r, &in) {
 		return
 	}
@@ -259,17 +205,13 @@ func (a API) approve(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, nil, err)
 		return
 	}
-	d, err := a.detail(r.Context(), id, language(r))
+	d, err := a.load(r.Context(), id, language(r))
 	respond(w, r, d, err)
 }
 
-// progress streams snapshots until the campaign is finished. Each one is
+// StreamProgress streams snapshots until the campaign is finished. Each one is
 // complete, so a reconnecting client needs no history.
-func (a API) progress(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
+func (a API) StreamProgress(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 	p, err := a.Store.Progress(r.Context(), id)
 	if err != nil {
 		respond(w, r, nil, err)
@@ -300,35 +242,22 @@ func (a API) progress(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a API) messages(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	rows, err := a.Store.Messages(r.Context(), id, r.URL.Query().Get("status"), min(max(page, 0), 100_000))
+func (a API) ListMessages(w http.ResponseWriter, r *http.Request, id uuid.UUID, q contract.ListMessagesParams) {
+	rows, err := a.Store.Messages(r.Context(), id, value(q.Status), min(max(value(q.Page), 0), 100_000))
 	respond(w, r, rows, err)
 }
 
-func (a API) consent(w http.ResponseWriter, r *http.Request) {
-	user, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		fail(w, r, http.StatusNotFound, i18n.New("User not found."))
-		return
-	}
-	var in struct {
-		Channel string `json:"channel"`
-		Granted *bool  `json:"granted"`
-	}
+func (a API) SetConsent(w http.ResponseWriter, r *http.Request, user int64) {
+	var in contract.ConsentRequest
 	if !read(w, r, &in) {
 		return
 	}
-	if !slices.Contains(content.Channels, in.Channel) || in.Granted == nil {
+	if !in.Channel.Valid() || in.Granted == nil {
 		fail(w, r, http.StatusUnprocessableEntity, i18n.New("channel (sms, email) and granted (true, false) are required."))
 		return
 	}
-	err = a.Store.SetConsent(r.Context(), user, in.Channel, *in.Granted)
-	respond(w, r, map[string]any{"user_id": user, "channel": in.Channel, "granted": *in.Granted}, err)
+	err := a.Store.SetConsent(r.Context(), user, string(in.Channel), *in.Granted)
+	respond(w, r, contract.Consent{UserId: user, Channel: in.Channel, Granted: *in.Granted}, err)
 }
 
 func (a API) ready(w http.ResponseWriter, r *http.Request) {
@@ -397,14 +326,6 @@ func (s *stream) close() {
 	close(s.done)
 }
 
-func pathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		fail(w, r, http.StatusNotFound, campaign.ErrNotFound)
-	}
-	return id, err == nil
-}
-
 // read decodes a JSON body. Requiring the JSON content type also means a
 // cross-site form cannot trigger these endpoints.
 func read(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -433,7 +354,7 @@ func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 	case errors.Is(err, campaign.ErrNobody):
 		fail(w, r, http.StatusUnprocessableEntity, err)
 	case errors.As(err, &invalid):
-		reply(w, http.StatusUnprocessableEntity, map[string]any{"error": i18n.Text(err, language(r)), "issues": localize(invalid.Issues, language(r))})
+		reply(w, http.StatusUnprocessableEntity, contract.Error{Error: i18n.Text(err, language(r)), Issues: new(toIssues(invalid.Issues, language(r)))})
 	default:
 		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		fail(w, r, http.StatusInternalServerError, i18n.New("Something went wrong, try again."))
@@ -444,7 +365,7 @@ func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 func language(r *http.Request) string { return i18n.FromHeader(r.Header.Get("Accept-Language")) }
 
 func fail(w http.ResponseWriter, r *http.Request, code int, msg error) {
-	reply(w, code, map[string]string{"error": i18n.Text(msg, language(r))})
+	reply(w, code, contract.Error{Error: i18n.Text(msg, language(r))})
 }
 
 func reply(w http.ResponseWriter, code int, v any) {

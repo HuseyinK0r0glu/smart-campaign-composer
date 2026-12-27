@@ -4,13 +4,14 @@ import (
 	"slices"
 	"testing"
 
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/db/dbtest"
 )
 
 func TestListFiltersAndSorts(t *testing.T) {
 	pool := dbtest.New(t)
 	s := Store{DB: pool}
-	add := func(brief, status string, daysAgo, messages int) {
+	add := func(brief string, status contract.CampaignStatus, daysAgo, messages int) {
 		t.Helper()
 		id, err := s.Create(t.Context(), brief, "mock")
 		if err != nil {
@@ -62,7 +63,7 @@ func TestListFiltersAndSorts(t *testing.T) {
 		}
 	}
 	p, _ := s.List(t.Context(), ListOptions{Status: Draft, Search: "ankara"})
-	if p.Counts[NeedsInput] != 1 || p.Counts[Draft] != 1 || p.Counts[Completed] != 0 {
+	if p.Counts[string(NeedsInput)] != 1 || p.Counts[string(Draft)] != 1 || p.Counts[string(Completed)] != 0 {
 		t.Error("counts must follow the search but not the status:", p.Counts)
 	}
 }

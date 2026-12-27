@@ -1,0 +1,10 @@
+# oapi-codegen settings
+package: contract
+output: contract.gen.go
+generate:
+  models: true
+  std-http-server: true
+compatibility:
+  always-prefix-enum-values: true
+output-options:
+  skip-prune: true # the events are referenced only in descriptions

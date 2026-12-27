@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { api, campaignStatuses, type CampaignList, type Summary } from '../api'
+import { api, campaignStatuses, type CampaignList, type CampaignSort, type Summary } from '../api'
 import { Icon } from '../components/Icon'
 import { Status, StatusIcon } from '../components/Status'
 import { num, when } from '../text'
 import { useT } from '../i18n'
 
-const columns = ['brief', 'status', 'messages', 'date'] as const
-type Column = (typeof columns)[number]
+const columns: CampaignSort[] = ['brief', 'status', 'messages', 'date']
 const refreshInterval = 2000
 
 export function ListPage() {
@@ -44,9 +43,9 @@ export function ListPage() {
   const page = Math.max(0, Number(params.get('page')) || 0)
   const filtered = !!(status || params.get('q') || params.get('days'))
   const all = Object.values(list?.counts ?? {}).reduce((a, b) => a + b, 0)
-  const matching = status ? (list?.counts[status as keyof typeof list.counts] ?? 0) : all
+  const matching = status ? (list?.counts[status] ?? 0) : all
   // First click: newest, largest, A to Z, or what needs attention.
-  const sortBy = (c: Column) =>
+  const sortBy = (c: CampaignSort) =>
     set({ sort: c, order: c === sort ? (ascending ? 'desc' : 'asc') : c === 'brief' || c === 'status' ? 'asc' : 'desc' })
 
   return (

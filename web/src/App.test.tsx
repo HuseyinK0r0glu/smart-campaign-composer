@@ -13,10 +13,10 @@ beforeAll(() => {
 afterEach(() => { cleanup(); setLang('en'); vi.unstubAllGlobals() })
 
 const base: Campaign = {
-  id: 'c1', brief: 'Izmir campaign', status: 'draft', llm: 'mock', message: '', analysis: { offer: '', tone: '', notes: [] },
+  id: 'c1', brief: 'Izmir campaign', status: 'draft', llm: 'mock', message: '', analysis: { language: 'en', channels: ['sms'], notes: [] },
   channels: ['sms'], content: { sms_body: 'Hi', email_subject: '', email_body: '' }, version: 1,
   created_at: '2026-01-01T00:00:00Z', approved_at: null, completed_at: null, rule_text: [['lives in Izmir']],
-  audience: { matched: 5, sms: 3, email: 2, none: 0, longest: { first_name: 'Ali', last_name: 'Kaya', city: 'Izmir' }, sample: null }, issues: [],
+  audience: { matched: 5, sms: 3, email: 2, none: 0, longest: { first_name: 'Ali', last_name: 'Kaya', city: 'Izmir' }, sample: [] }, issues: [],
 }
 const row: Message = { id: 'm1', user_id: 7, name: 'Ali Kaya', channel: 'sms', recipient: '+90', status: 'sent', attempts: 1, error: '', consent: true, updated_at: '' }
 const progress: Progress = { status: 'completed', counts: { sms: { sent: 3 } }, rate: [{ at: '2026-01-01T00:00:00Z', sms: 3, email: 0 }], problems: { throttled: 1 } }

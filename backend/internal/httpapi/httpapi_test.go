@@ -16,6 +16,7 @@ import (
 	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/db"
 	"campaign-composer/internal/db/dbtest"
 	"campaign-composer/internal/delivery"
@@ -98,14 +99,14 @@ func (c client) events(method, path string, body any) []event {
 	return out
 }
 
-func (c client) compose(brief string) (detail, []event) {
+func (c client) compose(brief string) (contract.Campaign, []event) {
 	c.t.Helper()
 	ev := c.events("POST", "/api/campaigns", map[string]string{"brief": brief})
 	last := ev[len(ev)-1]
 	if last.name != "done" {
 		c.t.Fatalf("last event is %+v", last)
 	}
-	var d detail
+	var d contract.Campaign
 	if err := json.Unmarshal([]byte(last.data), &d); err != nil {
 		c.t.Fatal(err)
 	}
@@ -131,13 +132,13 @@ func TestWholeFlow(t *testing.T) {
 	if ev[0].name != "campaign" || ev[1].name != "audience" || ev[2].name != "delta" {
 		t.Fatalf("unexpected order: %v %v %v", ev[0].name, ev[1].name, ev[2].name)
 	}
-	if d.Status != campaign.Draft || d.Audience == nil || d.Audience.SMS == 0 || len(d.Issues) != 0 {
+	if d.Status != campaign.Draft || d.Audience == nil || d.Audience.Sms == 0 || len(d.Issues) != 0 {
 		t.Fatalf("%+v", d)
 	}
-	path := "/api/campaigns/" + d.ID.String()
+	path := "/api/campaigns/" + d.Id.String()
 
-	d.Content.SMSBody = "Hello {{first_name}}, 30% off is waiting for you!"
-	var edited detail
+	d.Content.SmsBody = "Hello {{first_name}}, 30% off is waiting for you!"
+	var edited contract.Campaign
 	if code := c.do("PATCH", path, map[string]any{"version": d.Version, "channels": d.Channels, "content": d.Content}, &edited); code != 200 {
 		t.Fatal(code)
 	}
@@ -145,29 +146,29 @@ func TestWholeFlow(t *testing.T) {
 		t.Fatalf("approving the version before the edit: %d", code)
 	}
 	for range 2 { // a double click
-		var approved detail
+		var approved contract.Campaign
 		if code := c.do("POST", path+"/approve", map[string]int{"version": edited.Version}, &approved); code != 200 {
 			t.Fatal(code)
 		}
 	}
 
 	ev = c.events("GET", path+"/progress", nil)
-	var p campaign.Progress
+	var p contract.Progress
 	if err := json.Unmarshal([]byte(ev[len(ev)-1].data), &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Status != campaign.Completed || p.Counts["sms"]["sent"] != d.Audience.SMS || p.Counts["email"]["sent"] != d.Audience.Email {
+	if p.Status != campaign.Completed || p.Counts["sms"]["sent"] != d.Audience.Sms || p.Counts["email"]["sent"] != d.Audience.Email {
 		t.Fatalf("audience %+v, progress %+v", d.Audience, p)
 	}
-	if s := provider.Stats(); s.Duplicates != 0 || s.Accepted != d.Audience.SMS+d.Audience.Email {
+	if s := provider.Stats(); s.Duplicates != 0 || s.Accepted != d.Audience.Sms+d.Audience.Email {
 		t.Fatalf("%+v", s)
 	}
-	var rows []campaign.MessageRow
+	var rows []contract.Message
 	c.do("GET", path+"/messages?status=sent", nil, &rows)
 	if len(rows) == 0 || rows[0].Status != "sent" {
 		t.Fatalf("%+v", rows)
 	}
-	var list campaign.ListPage
+	var list contract.CampaignList
 	c.do("GET", "/api/campaigns?status=completed&q=ISTANBUL&days=1&sort=status&order=asc", nil, &list)
 	if len(list.Campaigns) != 1 || list.Campaigns[0].Sent != list.Campaigns[0].Total || list.Counts["completed"] != 1 {
 		t.Fatalf("%+v", list)
@@ -219,7 +220,7 @@ func TestBadRequests(t *testing.T) {
 	u := dbtest.User(t, pool, "Ali", "Ankara", true, true)
 	c := start(t, pool, llm.Mock{})
 	d, _ := c.compose("Share the news with all users")
-	camp := "/api/campaigns/" + d.ID.String()
+	camp := "/api/campaigns/" + d.Id.String()
 	user := fmt.Sprintf("/api/users/%d/consent", u)
 	type m = map[string]any
 	for name, r := range map[string]struct {
@@ -230,6 +231,8 @@ func TestBadRequests(t *testing.T) {
 		"short brief":      {"POST", "/api/campaigns", m{"brief": "x"}, 422},
 		"unknown key":      {"POST", "/api/campaigns", m{"brief": example, "rule": "1=1"}, 400},
 		"bad id":           {"GET", "/api/campaigns/1", nil, 404},
+		"bad page":         {"GET", "/api/campaigns?page=x", nil, 400},
+		"bad user":         {"PUT", "/api/users/x/consent", m{"channel": "sms", "granted": true}, 404},
 		"unknown id":       {"GET", "/api/campaigns/00000000-0000-0000-0000-000000000000", nil, 404},
 		"no channels":      {"PATCH", camp, m{"version": 1, "channels": []string{"fax"}, "content": content.Draft{}}, 422},
 		"consent channel":  {"PUT", user, m{"channel": "fax", "granted": true}, 422},
@@ -256,7 +259,7 @@ func TestLanguages(t *testing.T) {
 	c.lang = "tr-TR,tr;q=0.9"
 
 	d, _ := c.compose("Tell users in Istanbul about our 30% discount")
-	if d.RuleText[0][0] != "şehri İstanbul olan" || !strings.HasPrefix(d.Content.SMSBody, "Hi ") || d.Audience.Longest.FirstName != "valued customer" {
+	if d.RuleText[0][0] != "şehri İstanbul olan" || !strings.HasPrefix(d.Content.SmsBody, "Hi ") || d.Audience.Longest.FirstName != "valued customer" {
 		t.Fatalf("%v %+v %+v", d.RuleText, d.Content, d.Audience)
 	}
 	var body map[string]any
@@ -266,12 +269,12 @@ func TestLanguages(t *testing.T) {
 
 	c.lang = "en"
 	d, _ = c.compose("İstanbul'daki kullanıcılara %30 indirim haberi ver")
-	if d.RuleText[0][0] != "lives in Istanbul" || !strings.HasPrefix(d.Content.SMSBody, "Merhaba ") {
+	if d.RuleText[0][0] != "lives in Istanbul" || !strings.HasPrefix(d.Content.SmsBody, "Merhaba ") {
 		t.Fatalf("%v %+v", d.RuleText, d.Content)
 	}
-	path := "/api/campaigns/" + d.ID.String()
+	path := "/api/campaigns/" + d.Id.String()
 	c.lang = "tr"
-	var edited detail
+	var edited contract.Campaign
 	c.do("PATCH", path, map[string]any{"version": 1, "channels": []string{"sms"}, "content": content.Draft{SMSBody: "{{first_name}} {{city}} {{x}}"}}, &edited)
 	if len(edited.Issues) != 1 || !strings.Contains(edited.Issues[0].Message, "tanınmıyor") {
 		t.Fatalf("%+v", edited.Issues)

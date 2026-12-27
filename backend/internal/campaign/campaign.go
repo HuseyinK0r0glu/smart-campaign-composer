@@ -12,6 +12,7 @@ import (
 
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/segment"
 
@@ -20,13 +21,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Statuses, under shorter names than the contract's.
 const (
-	Composing  = "composing"
-	Draft      = "draft"
-	NeedsInput = "needs_input"
-	Failed     = "failed"
-	Sending    = "sending"
-	Completed  = "completed"
+	Composing  = contract.CampaignStatusComposing
+	Draft      = contract.CampaignStatusDraft
+	NeedsInput = contract.CampaignStatusNeedsInput
+	Failed     = contract.CampaignStatusFailed
+	Sending    = contract.CampaignStatusSending
+	Completed  = contract.CampaignStatusCompleted
 )
 
 // composeTimeout bounds how long a campaign may stay in "composing". After it,
@@ -49,19 +51,19 @@ func (InvalidError) Error() string { return errInvalid.Error() }
 func (InvalidError) Unwrap() error { return errInvalid }
 
 type Campaign struct {
-	ID          uuid.UUID          `json:"id"`
-	Brief       string             `json:"brief"`
-	Status      string             `json:"status"`
-	LLM         string             `json:"llm"`
-	Message     string             `json:"message"`
-	Analysis    *composer.Analysis `json:"analysis"`
-	Channels    []string           `json:"channels"`
-	Content     content.Draft      `json:"content"`
-	AddedLinks  []string           `json:"-"`
-	Version     int                `json:"version"`
-	CreatedAt   time.Time          `json:"created_at"`
-	ApprovedAt  *time.Time         `json:"approved_at"`
-	CompletedAt *time.Time         `json:"completed_at"`
+	ID          uuid.UUID
+	Brief       string
+	Status      contract.CampaignStatus
+	LLM         string
+	Message     string
+	Analysis    *composer.Analysis
+	Channels    []string
+	Content     content.Draft
+	AddedLinks  []string
+	Version     int
+	CreatedAt   time.Time
+	ApprovedAt  *time.Time
+	CompletedAt *time.Time
 }
 
 // Issues checks the content against the channel limits and the brief.
@@ -79,12 +81,12 @@ func (c Campaign) Language() string {
 
 // Audience is who a rule reaches right now.
 type Audience struct {
-	Matched int            `json:"matched"` // users matching the rule
-	SMS     int            `json:"sms"`     // of those, users who allow SMS
-	Email   int            `json:"email"`   // of those, users who allow e-mail
-	None    int            `json:"none"`    // of those, users who allow neither
-	Longest content.Vars   `json:"longest"` // longest value of each variable
-	Sample  []content.Vars `json:"sample"`
+	Matched int          // users matching the rule
+	SMS     int          // of those, users who allow SMS
+	Email   int          // of those, users who allow e-mail
+	None    int          // of those, users who allow neither
+	Longest content.Vars // longest value of each variable
+	Sample  []content.Vars
 }
 
 type Store struct{ DB *pgxpool.Pool }
@@ -135,7 +137,7 @@ func (s Store) Get(ctx context.Context, id uuid.UUID) (Campaign, error) {
 }
 
 // Finish ends composing without a draft: a question for the marketer or a failure.
-func (s Store) Finish(ctx context.Context, id uuid.UUID, status, message string, a *composer.Analysis) error {
+func (s Store) Finish(ctx context.Context, id uuid.UUID, status contract.CampaignStatus, message string, a *composer.Analysis) error {
 	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = $2, message = $3, analysis = $4, updated_at = now()
 		WHERE id = $1 AND status = 'composing'`, id, status, message, a)
 	return err

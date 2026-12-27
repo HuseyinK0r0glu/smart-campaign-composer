@@ -3,7 +3,8 @@ package campaign
 import (
 	"context"
 	"log/slog"
-	"time"
+
+	"campaign-composer/internal/contract"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,26 +12,8 @@ import (
 
 // Progress is a snapshot of a running or finished campaign, taken from the
 // database so that it is correct whichever worker does the sending.
-type Progress struct {
-	Status string `json:"status"`
-	// Counts is channel -> status -> messages. "retrying" is split off from
-	// "queued" for messages that already had at least one attempt.
-	Counts map[string]map[string]int `json:"counts"`
-	// Rate is requests per second to the provider, oldest first, over the last
-	// 60 seconds of activity.
-	Rate []RatePoint `json:"rate"`
-	// Problems counts provider responses other than success, by outcome.
-	Problems map[string]int `json:"problems"`
-}
-
-type RatePoint struct {
-	At    time.Time `json:"at"`
-	SMS   int       `json:"sms"`
-	Email int       `json:"email"`
-}
-
-func (s Store) Progress(ctx context.Context, id uuid.UUID) (Progress, error) {
-	p := Progress{Counts: map[string]map[string]int{}, Problems: map[string]int{}, Rate: []RatePoint{}}
+func (s Store) Progress(ctx context.Context, id uuid.UUID) (contract.Progress, error) {
+	p := contract.Progress{Counts: map[string]map[string]int{}, Problems: map[string]int{}, Rate: []contract.RatePoint{}}
 	c, err := get(ctx, s.DB, id, "")
 	if err != nil {
 		return p, err
@@ -66,28 +49,17 @@ func (s Store) Progress(ctx context.Context, id uuid.UUID) (Progress, error) {
 	if err != nil {
 		return p, err
 	}
-	p.Rate, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RatePoint])
+	p.Rate, err = pgx.AppendRows(p.Rate, rows, func(row pgx.CollectableRow) (r contract.RatePoint, err error) {
+		err = row.Scan(&r.At, &r.Sms, &r.Email)
+		return r, err
+	})
 	return p, err
-}
-
-// MessageRow is one delivery in the recipient table.
-type MessageRow struct {
-	ID        uuid.UUID `json:"id"`
-	UserID    int64     `json:"user_id"`
-	Name      string    `json:"name"`
-	Channel   string    `json:"channel"`
-	Recipient string    `json:"recipient"`
-	Status    string    `json:"status"`
-	Attempts  int       `json:"attempts"`
-	Error     string    `json:"error"`
-	Consent   bool      `json:"consent"`
-	UpdatedAt time.Time `json:"updated_at"`
 }
 
 const pageSize = 50
 
 // Messages returns one page of deliveries. An empty status means all.
-func (s Store) Messages(ctx context.Context, id uuid.UUID, status string, page int) ([]MessageRow, error) {
+func (s Store) Messages(ctx context.Context, id uuid.UUID, status contract.MessageStatus, page int) ([]contract.Message, error) {
 	rows, err := s.DB.Query(ctx, `
 		SELECT m.id, m.user_id, trim(u.first_name || ' ' || u.last_name), m.channel, m.recipient, m.status, m.attempts + m.throttles,
 		       m.last_error, CASE m.channel WHEN 'sms' THEN u.sms_consent ELSE u.email_consent END, m.updated_at
@@ -97,7 +69,10 @@ func (s Store) Messages(ctx context.Context, id uuid.UUID, status string, page i
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[MessageRow])
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (m contract.Message, err error) {
+		err = row.Scan(&m.Id, &m.UserId, &m.Name, &m.Channel, &m.Recipient, &m.Status, &m.Attempts, &m.Error, &m.Consent, &m.UpdatedAt)
+		return m, err
+	})
 }
 
 // SetConsent records a consent change. A withdrawal also drops the user's queued

@@ -1,0 +1,303 @@
+openapi: 3.0.3
+info:
+  title: Campaign Composer API
+  version: "1"
+  description: |
+    The contract between web/ and backend/. This file is the only place where the
+    shape of a request or response is written by hand. After a change run
+    `make contracts`: it regenerates the Go types and routes and the TypeScript
+    types, and the compilers then point at every place that has to follow.
+
+paths:
+  /api/meta:
+    get:
+      operationId: getMeta
+      responses:
+        "200": { description: Which model writes the texts, content: { application/json: { schema: { $ref: "#/components/schemas/Meta" } } } }
+  /api/campaigns:
+    get:
+      operationId: listCampaigns
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/CampaignStatus" } }
+        - { name: q, in: query, description: Part of the brief, schema: { type: string } }
+        - { name: days, in: query, description: Created in the last n days, schema: { type: integer } }
+        - { name: sort, in: query, schema: { $ref: "#/components/schemas/CampaignSort" } }
+        - { name: order, in: query, schema: { $ref: "#/components/schemas/SortOrder" } }
+        - { name: page, in: query, description: Starts at 0, schema: { type: integer } }
+      responses:
+        "200": { description: One page, content: { application/json: { schema: { $ref: "#/components/schemas/CampaignList" } } } }
+    post:
+      operationId: createCampaign
+      description: |
+        Prepares a campaign from a brief and streams the work as server-sent events:
+        campaign (CreatedEvent), audience (AudienceEvent), delta (DeltaEvent), reset
+        (no data: the copy is being rewritten), done (Campaign) or error (Error).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateRequest" } } } }
+      responses:
+        "200": { description: Event stream, content: { text/event-stream: { schema: { type: string } } } }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/campaigns/{id}:
+    parameters: [{ $ref: "#/components/parameters/CampaignId" }]
+    get:
+      operationId: getCampaign
+      responses:
+        "200": { description: The campaign, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: editCampaign
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/EditRequest" } } } }
+      responses:
+        "200": { description: The new version, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/campaigns/{id}/approve:
+    parameters: [{ $ref: "#/components/parameters/CampaignId" }]
+    post:
+      operationId: approveCampaign
+      description: Repeating the approval of the same version succeeds without sending again.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ApproveRequest" } } } }
+      responses:
+        "200": { description: The campaign is being sent, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/campaigns/{id}/progress:
+    parameters: [{ $ref: "#/components/parameters/CampaignId" }]
+    get:
+      operationId: streamProgress
+      description: "Server-sent events: progress (Progress), a full snapshot each time, until the campaign is finished."
+      responses:
+        "200": { description: Event stream, content: { text/event-stream: { schema: { type: string } } } }
+  /api/campaigns/{id}/messages:
+    parameters: [{ $ref: "#/components/parameters/CampaignId" }]
+    get:
+      operationId: listMessages
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/MessageStatus" } }
+        - { name: page, in: query, description: Starts at 0, schema: { type: integer } }
+      responses:
+        "200": { description: One page, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Message" } } } } }
+  /api/users/{id}/consent:
+    put:
+      operationId: setConsent
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer, format: int64 } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ConsentRequest" } } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/Consent" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+components:
+  parameters:
+    CampaignId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Problem: { description: What went wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  schemas:
+    Channel: { type: string, enum: [sms, email] }
+    CampaignStatus: { type: string, enum: [composing, draft, needs_input, failed, sending, completed] }
+    CampaignSort:
+      type: string
+      enum: [date, brief, status, messages]
+      description: status orders by how much a campaign needs the marketer.
+    SortOrder: { type: string, enum: [asc, desc], default: desc }
+    MessageStatus: { type: string, enum: [queued, sending, sent, failed, skipped, unknown] }
+    CopyLanguage: { type: string, enum: [en, tr] }
+    ContentField: { type: string, enum: [sms_body, email_subject, email_body] }
+
+    Meta:
+      type: object
+      required: [llm, mock]
+      properties:
+        llm: { type: string }
+        mock: { type: boolean }
+
+    Content:
+      type: object
+      required: [sms_body, email_subject, email_body]
+      properties:
+        sms_body: { type: string }
+        email_subject: { type: string }
+        email_body: { type: string }
+
+    Vars:
+      type: object
+      description: Personalization values of one recipient.
+      required: [first_name, last_name, city]
+      properties:
+        first_name: { type: string }
+        last_name: { type: string }
+        city: { type: string }
+
+    Audience:
+      type: object
+      description: Who the rule reaches right now.
+      required: [matched, sms, email, none, longest, sample]
+      properties:
+        matched: { type: integer, description: Users matching the rule }
+        sms: { type: integer, description: "Of those, users who allow SMS" }
+        email: { type: integer, description: "Of those, users who allow email" }
+        none: { type: integer, description: "Of those, users who allow neither" }
+        longest: { $ref: "#/components/schemas/Vars" }
+        sample: { type: array, items: { $ref: "#/components/schemas/Vars" } }
+
+    Analysis:
+      type: object
+      description: How the AI read the brief. The rule itself is shown as rule_text.
+      required: [language, channels, notes]
+      properties:
+        language: { $ref: "#/components/schemas/CopyLanguage" }
+        channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
+        notes: { type: array, items: { type: string } }
+
+    Issue:
+      type: object
+      required: [field, message, blocking]
+      properties:
+        field: { $ref: "#/components/schemas/ContentField" }
+        message: { type: string }
+        blocking: { type: boolean, description: Approval is refused while it exists }
+
+    RuleText:
+      type: array
+      description: The audience rule in words; an OR of groups of AND conditions.
+      items: { type: array, items: { type: string } }
+
+    Campaign:
+      type: object
+      required: [id, brief, status, llm, message, analysis, channels, content, version, created_at, approved_at, completed_at, rule_text, audience, issues]
+      properties:
+        id: { type: string, format: uuid }
+        brief: { type: string }
+        status: { $ref: "#/components/schemas/CampaignStatus" }
+        llm: { type: string }
+        message: { type: string, description: A question or an explanation for the marketer }
+        analysis: { nullable: true, allOf: [{ $ref: "#/components/schemas/Analysis" }] }
+        channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
+        content: { $ref: "#/components/schemas/Content" }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        approved_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+        rule_text: { $ref: "#/components/schemas/RuleText" }
+        audience: { nullable: true, description: Only for a draft, allOf: [{ $ref: "#/components/schemas/Audience" }] }
+        issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+
+    CampaignSummary:
+      type: object
+      required: [id, brief, status, created_at, total, sent]
+      properties:
+        id: { type: string, format: uuid }
+        brief: { type: string }
+        status: { $ref: "#/components/schemas/CampaignStatus" }
+        created_at: { type: string, format: date-time }
+        total: { type: integer, description: Messages }
+        sent: { type: integer }
+
+    CampaignList:
+      type: object
+      required: [campaigns, counts, page_size]
+      properties:
+        campaigns: { type: array, items: { $ref: "#/components/schemas/CampaignSummary" } }
+        counts:
+          type: object
+          description: Campaigns by status, for the same search and period but any status.
+          additionalProperties: { type: integer }
+        page_size: { type: integer }
+
+    Progress:
+      type: object
+      required: [status, counts, rate, problems]
+      properties:
+        status: { $ref: "#/components/schemas/CampaignStatus" }
+        counts:
+          type: object
+          description: Channel, then MessageStatus or "retrying" (queued again after an attempt), then messages.
+          additionalProperties: { type: object, additionalProperties: { type: integer } }
+        rate:
+          type: array
+          description: Requests per second over the last minute of activity, oldest first.
+          items: { $ref: "#/components/schemas/RatePoint" }
+        problems:
+          type: object
+          description: "Provider answers other than success: throttled, error, no_answer, rejected."
+          additionalProperties: { type: integer }
+
+    RatePoint:
+      type: object
+      required: [at, sms, email]
+      properties:
+        at: { type: string, format: date-time }
+        sms: { type: integer }
+        email: { type: integer }
+
+    Message:
+      type: object
+      required: [id, user_id, name, channel, recipient, status, attempts, error, consent, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: integer, format: int64 }
+        name: { type: string }
+        channel: { $ref: "#/components/schemas/Channel" }
+        recipient: { type: string }
+        status: { $ref: "#/components/schemas/MessageStatus" }
+        attempts: { type: integer }
+        error: { type: string, description: "A code such as http_503, worded by the UI" }
+        consent: { type: boolean }
+        updated_at: { type: string, format: date-time }
+
+    CreateRequest:
+      type: object
+      required: [brief]
+      properties:
+        brief: { type: string }
+    EditRequest:
+      type: object
+      required: [version, channels, content]
+      properties:
+        version: { type: integer, description: The version the editor was looking at }
+        channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
+        content: { $ref: "#/components/schemas/Content" }
+    ApproveRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer }
+    ConsentRequest:
+      type: object
+      required: [channel, granted]
+      properties:
+        channel: { $ref: "#/components/schemas/Channel" }
+        granted: { type: boolean, x-go-type: "*bool" } # a missing value must not mean false
+    Consent:
+      type: object
+      required: [user_id, channel, granted]
+      properties:
+        user_id: { type: integer, format: int64 }
+        channel: { $ref: "#/components/schemas/Channel" }
+        granted: { type: boolean }
+
+    CreatedEvent:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    AudienceEvent:
+      type: object
+      required: [analysis, rule_text, audience]
+      properties:
+        analysis: { $ref: "#/components/schemas/Analysis" }
+        rule_text: { $ref: "#/components/schemas/RuleText" }
+        audience: { $ref: "#/components/schemas/Audience" }
+    DeltaEvent:
+      type: object
+      required: [field, text]
+      properties:
+        field: { $ref: "#/components/schemas/ContentField" }
+        text: { type: string }
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: In the language of the interface }
+        issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }

@@ -14,6 +14,7 @@ import (
 	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/db/dbtest"
 	"campaign-composer/internal/mockprovider"
 	"campaign-composer/internal/segment"
@@ -99,7 +100,7 @@ func TestManyWorkersWithFaultyProvider(t *testing.T) {
 	for range 3 {
 		wg.Go(func() { NewWorker(pool, url).Run(ctx) })
 	}
-	var p campaign.Progress
+	var p contract.Progress
 	for p.Status != campaign.Completed && sleep(ctx, 200*time.Millisecond) {
 		var err error
 		if p, err = s.Progress(bg, id); err != nil {

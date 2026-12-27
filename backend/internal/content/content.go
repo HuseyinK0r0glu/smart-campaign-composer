@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/i18n"
 
 	"golang.org/x/text/unicode/norm"
@@ -21,8 +22,8 @@ const (
 )
 
 const (
-	SMS   = "sms"
-	Email = "email"
+	SMS   = string(contract.ChannelSms)
+	Email = string(contract.ChannelEmail)
 )
 
 // Channels lists the supported channels in display order.

@@ -16,3 +16,17 @@ These are my requests in the main session (`fbefbc44-….jsonl`):
 - Turkish and English together, with a switch, in both the UI and the backend. The first versions had one language only.
 - Testing with a Claude subscription instead of paid API credit. This led to `make eval-subscription`.
 - Checking what data reaches Claude (no phone numbers or email addresses) and whether sending uses a real third-party provider (it does not; the case asks for a mock).
+
+## My reviews and what changed
+
+After using the app and reading the code I asked for these on 2026-12-27. My original words are in the main session.
+
+| What I found or questioned | What changed |
+|---|---|
+| The layout of the campaigns page looked off and unlike Insider One; the statuses were plain | Table with aligned columns under a dark band as on the site; statuses are pills with icons |
+| No logger: I could not see what the workers do | Structured logs in the API, the workers and the mock provider. This also exposed two database errors in the worker that were ignored without a trace; they are now logged |
+| Should the worker use Kafka instead of the current design? | Compared in `DECISIONS.md`; the Postgres queue stays, with the conditions under which Kafka would be right |
+| No way to filter or order the campaigns | Filters by status, date and text, and sorting by every column, done by the database |
+| The page of a single campaign should also look like Insider One | Same band, panels and icons |
+| No contract between frontend and backend; types were written twice | `contracts/openapi.yaml` generates the types of both sides, and `make test` checks them |
+| Reviewers need a script for the test data | `make seed`, and the data is described in `README.md` |

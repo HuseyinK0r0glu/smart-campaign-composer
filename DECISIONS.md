@@ -8,7 +8,26 @@ Each section gives the decision, the reason and the alternative that was rejecte
 
 **One database: the queue and the rate limit also live in Postgres.** Approval freezes the recipient list and queues the messages in the same transaction. With Redis or RabbitMQ I would also have needed an outbox for the case "campaign approved but not queued". 100 messages/s per channel is a small load for Postgres. The cost: this design is not enough for thousands of messages per second; at that point the queue has to be split out.
 
+**Not Kafka.** I raised this in review and compared the two for this job:
+
+| Need | Postgres queue (now) | Kafka |
+|---|---|---|
+| Approve and queue together | One transaction | Two systems: needs an outbox table and a relay |
+| Consent withdrawn after approval | Update the queued row | A record in the log cannot be taken back; the check has to be made against the database anyway |
+| Retry one message in 3 seconds | `due_at` on the row | No delay per message; needs retry topics or a scheduler |
+| 100 messages/s shared by all workers | One row per channel | Not provided; still needs a shared store |
+| "Did this person get it?" | SQL query | A separate table fed by a consumer |
+| Throughput | Enough for hundreds, up to a few thousand, per second | Hundreds of thousands and more per second |
+| Several systems reading the same events, replay | Weak | Its main strength |
+| Running it | Already there | Another cluster to run and monitor |
+
+The provider limit caps this system at 200 messages/s, far below what Postgres handles, so Kafka would add parts without making anything faster. I would add it when other systems (analytics, billing, customer profile) need the delivery events, or when many customers' campaigns need thousands of messages per second. Even then the database would stay the source of truth for consent and status, and `messages` would feed Kafka through an outbox.
+
 **API and worker are separate processes from one codebase.** The number of workers scales independently of the API. Compose starts two workers so that the concurrency claims are exercised in the default setup.
+
+**One contract for both sides.** The API used to be described twice, as Go structs and as TypeScript types, and nothing noticed when they differed. Now `contracts/openapi.yaml` is the source and both are generated, including the Go routes, so a route without a handler does not compile. The generated files are committed, so building needs no generator; `make test` fails if they are out of date. The domain keeps its own types and `httpapi/contract.go` maps them, so a column or an internal field does not become public by accident. Rejected: generating the contract from Go code, because then the backend decides and the contract only follows. Limit: maps keyed by status or channel are plain string keys in the contract, so a misspelt key there is not caught.
+
+**The list is filtered and sorted by the database.** Doing it in the browser would only cover the page that was loaded. Sort names are looked up in a fixed list; a parameter never becomes SQL.
 
 ## AI
 
@@ -60,6 +79,8 @@ Each section gives the decision, the reason and the alternative that was rejecte
 **Consent is enforced in three places.** When recipients are selected at approval, when consent is withdrawn (queued messages are dropped in the same transaction), and right before every request. What remains are the milliseconds between the last check and the request leaving. A dropped message does not come back if consent is given again.
 
 **Go's hidden retry is turned off.** `net/http` resends a request that carries an `Idempotency-Key` by itself when the connection breaks. That bypassed both the rate limit and the attempt log. Its test: `TestBrokenConnectionIsOneRequest`.
+
+**Logs tell the story of a campaign, metrics count.** At 90 messages a second a line for each would hide everything else, so `info` has lifecycle events and a summary per worker every 5 seconds, and `debug` has each step. A 429 is one line and not one for each request in flight. Lines carry ids and never recipients or texts, because logs are copied to more places than the database is.
 
 ## UI
 

@@ -7,16 +7,22 @@ Turns a brief into an audience rule and SMS/email copy, and sends it after appro
 Only Docker is needed.
 
 - `make up`: the app, http://localhost:8088
-- `make test`: all tests (`make test-backend` and `make test-web` also run separately)
+- `make test`: all tests (`make test-backend`, `make test-web` and `make test-contracts` also run separately)
 - `make eval`: AI accuracy measurement; with `ANTHROPIC_API_KEY` set it calls the real Claude and costs money
 - `make eval-subscription`: the same on the developer's own Claude subscription, through Claude Code; never used by the app
+- `make contracts`: regenerates the API types of both sides from `contracts/openapi.yaml`
+- `make seed`: adds sample campaigns and prints what is in the database
+- `make logs`: follows the backend; start with `LOG_LEVEL=debug make up` to see every message
 - `make reset`: deletes the database; it is seeded again on the next start
 
 Fast loop with local tools: `cd backend && go test ./...` (database tests are skipped without `TEST_DATABASE_URL`), `cd web && npm run check`, `cd web && npm run dev` (uses the API of a running `make up`).
 
 ## Layout
 
-- `backend/cmd/`: `api`, `worker`, `mockprovider`, `eval`
+- `contracts/openapi.yaml`: every request, response and route; the only place their shape is written
+- `backend/cmd/`: `api`, `worker`, `mockprovider`, `eval`, `seed`
+- `backend/internal/contract`: generated Go types and routes; never edited
+- `backend/internal/logging`: log setup, levels, attributes carried in the context
 - `backend/internal/i18n`: the two languages; Turkish catalogue, name fallback, city names
 - `backend/internal/segment`: the rule language; validation, SQL, description in English and Turkish
 - `backend/internal/content`: personalization, channel limits, faithfulness to the brief
@@ -24,9 +30,9 @@ Fast loop with local tools: `cd backend && go test ./...` (database tests are sk
 - `backend/internal/composer`: prompts, parsing of model output, repair
 - `backend/internal/campaign`: campaign storage, audience query, approval, consent
 - `backend/internal/delivery`: queue, rate limit, retry, worker
-- `backend/internal/httpapi`: HTTP, SSE, metrics
+- `backend/internal/httpapi`: HTTP, SSE, metrics; `contract.go` maps domain types to contract types
 - `backend/internal/eval`: cases (`cases.json`) and scoring
-- `web/src`: UI; API types in `api.ts`, texts in both languages in `i18n.ts`, visual rules in `DESIGN.md`
+- `web/src`: UI; API calls in `api.ts`, generated types in `contract.gen.ts`, texts in both languages in `i18n.ts`, visual rules in `DESIGN.md`
 
 ## Rules that must not break
 
@@ -36,10 +42,12 @@ Fast loop with local tools: `cd backend && go test ./...` (database tests are sk
 - `messages.id` is the idempotency key sent to the provider; it does not change on retry.
 - Do not remove `req.GetBody = nil` in `Provider.Send`. Without it Go resends a broken request by itself, bypassing the rate limit.
 - The worker's message updates carry the `lease` condition.
+- Logs never contain names, addresses, phone numbers or message texts; log ids. `delivery/TestLogShowsDeliveryWithoutPersonalData` checks the worker.
 - If Claude fails, do not fall back to the mock; show the error.
 
 ## When changing things
 
+- An API change starts in `contracts/openapi.yaml`, then `make contracts`, then fix what the Go and TypeScript compilers report. Commit the generated files.
 - A new condition type changes `segment/conditions.go`, `Condition.UnmarshalJSON`, `segment/schema.go`, `composer/prompts.go` and `eval/cases.json` together.
 - The text rules in `content/content.go` and `web/src/text.ts` must match; the backend's are authoritative.
 - A schema change is a new `db/migrations/NNN_*.sql` file; applied files are never edited.

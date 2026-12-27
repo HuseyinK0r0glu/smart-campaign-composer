@@ -12,6 +12,8 @@ docker compose up --build
 
 Then open http://localhost:8088. No `.env` is needed: without an API key the app runs on a mock LLM and says so in the top bar. The first start creates 5,000 fake users. If the port is taken: `WEB_PORT=9000 docker compose up --build`.
 
+**Tested with Claude, but not through the API.** The Claude API is billed separately from a subscription, so I did not test the app with a real API key. Instead, the prompts were tested with Claude Sonnet on a Claude Pro subscription (a friend's, with their permission), through Claude Code: 36 of 36 cases passed. The app's direct connection to the Claude API is therefore untested against the real service. Everything can still be tried without a key, on the mock LLM. Details are under [Limitations](#limitations).
+
 To use the real Claude, copy `.env.example` to `.env` and fill in `ANTHROPIC_API_KEY`. The default model, `claude-opus-5-6`, requires 30-day data retention at Anthropic. If your organization uses zero data retention, set `ANTHROPIC_MODEL=claude-opus-5-5`.
 
 ### Test data
@@ -162,7 +164,7 @@ A pass means the right decision, exactly the expected users, channels and langua
 
 ## Limitations
 
-- **The real Claude API has not been tried.** No API key was available. The API client was tested against a server that imitates the streaming format of the Messages API. On 2026-12-27 all 36 eval cases ran with `sonnet` through Claude Code on a friend's subscription: 36/36 passed, 4–11 s per case. This is a single run on briefs written together with the prompts; it says nothing about the app's default model or the API client.
+- **The real Claude API has not been tried.** It is billed separately, and I did not buy credit for it. The API client was tested against a server that imitates the streaming format of the Messages API. On 2026-12-27 all 36 eval cases ran with `sonnet` through Claude Code on a friend's subscription: 36/36 passed, 4–11 s per case. This is a single run on briefs written together with the prompts; it says nothing about the app's default model or the API client.
 - The mock LLM is rule-based and recognizes a limited set of English and Turkish patterns. It passes 31 of the 36 eval cases and cannot handle briefs that contain "or", ask for a third language or are deceptive. This score says nothing about the accuracy of the real model.
 - The copy languages the app knows are English and Turkish. The real model can write in another language if the brief asks, but a missing name is then filled with the English "valued customer".
 - Text written by the AI (its questions and notes) stays in the language it was written in when the switch is used.

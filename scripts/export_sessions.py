@@ -20,7 +20,7 @@ RULES = [
     (r"sk-ant-(?!secret)[A-Za-z0-9_-]{8,}", "[API_KEY]"),
     (r"gh[opsu]_[A-Za-z0-9]{20,}", "[GITHUB_TOKEN]"),
     # example.com addresses are seed data; noreply is the commit trailer
-    (r"[A-Za-z0-9._%+-]+@(?!example\.com|anthropic\.com)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|tr)\b", "[EMAIL]"),
+    (r"[A-Za-z0-9._%+-]+@(?!example\.com|anthropic\.com)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|tr|io|ai|dev)\b", "[EMAIL]"),
     (r"Desktop[-/](?!INSIDER.ONE.CASE)[A-Za-z0-9][A-Za-z0-9_-]*", "Desktop/[OTHER_PROJECT]"),
 ]
 

@@ -25,6 +25,9 @@ func TestMockPassesItsCases(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
 			r := Run(ctx, composer.Composer{LLM: llm.Mock{}}, pool, c)
+			if r.Took <= 0 {
+				t.Error("the duration was not recorded")
+			}
 			if c.Decision == "ok" && !c.BeyondMock && r.Wanted == 0 {
 				t.Error("nobody matches the expected rule, so the score means nothing")
 			}

@@ -66,9 +66,9 @@ func Cases() ([]Case, error) {
 }
 
 // Run scores one case.
-func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) Result {
+func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) (r Result) {
 	start := time.Now()
-	r := Result{Case: tc, Precision: 1, Recall: 1}
+	r = Result{Case: tc, Precision: 1, Recall: 1}
 	defer func() { r.Took = time.Since(start) }()
 	problem := func(format string, a ...any) { r.Problems = append(r.Problems, fmt.Sprintf(format, a...)) }
 

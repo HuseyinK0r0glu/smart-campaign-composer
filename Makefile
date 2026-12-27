@@ -1,6 +1,6 @@
 COMPOSE_TEST = docker compose -f compose.test.yaml
 
-.PHONY: up down reset logs test test-backend test-web eval eval-subscription contracts test-contracts
+.PHONY: up down reset seed logs test test-backend test-web eval eval-subscription contracts test-contracts
 
 up: ## Start the app: http://localhost:8088
 	docker compose up --build
@@ -10,6 +10,9 @@ down:
 
 reset: ## Also delete the database; it is seeded again on the next start
 	docker compose down -v
+
+seed: ## Add sample campaigns to the fake users, and show what is in the database
+	docker compose run --build --rm api seed
 
 logs: ## Follow what the backend does; start with LOG_LEVEL=debug to see every message
 	docker compose logs -f --tail 200 api worker mock-provider

@@ -12,7 +12,7 @@ docker compose up --build
 
 Then open http://localhost:8088. No `.env` is needed: without an API key the app runs on a mock LLM and says so in the top bar. The first start creates 5,000 fake users. If the port is taken: `WEB_PORT=9000 docker compose up --build`.
 
-**Tested with Claude, but not through the API.** The Claude API is billed separately from a subscription, so I did not test the app with a real API key. Instead, the prompts were tested with Claude Sonnet on a Claude Pro subscription (a friend's, with their permission), through Claude Code: 36 of 36 cases passed. The app's direct connection to the Claude API is therefore untested against the real service. Everything can still be tried without a key, on the mock LLM. Details are under [Limitations](#limitations).
+**Tested with Claude, but not through the API.** The Claude API is billed separately from a subscription, so I did not test the app with a real API key. Instead, the prompts were tested with Claude Sonnet on a Claude Pro subscription (a friend's, with their permission), through Claude Code: 36 of 36 cases passed ([session record](ai-sessions/d5f8cd4a-87b5-411e-91c3-322af48438f5.jsonl)). The app's direct connection to the Claude API is therefore untested against the real service. Everything can still be tried without a key, on the mock LLM. Details are under [Limitations](#limitations).
 
 To use the real Claude, copy `.env.example` to `.env` and fill in `ANTHROPIC_API_KEY`. The default model, `claude-opus-5-6`, requires 30-day data retention at Anthropic. If your organization uses zero data retention, set `ANTHROPIC_MODEL=claude-opus-5-5`.
 

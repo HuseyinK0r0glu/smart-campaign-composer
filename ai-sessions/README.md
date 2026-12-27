@@ -6,6 +6,12 @@
 - A session commits its own record, so the file ends just before that commit.
 - Claude Code keeps a second copy of the same session for remote access (same record ids). It is a duplicate and is not included.
 - `d5f8cd4a-….jsonl` is the eval run of 2026-12-27. I had no Claude Pro account available at the time, so a friend ran the eval on their own computer and account and sent me the result. The prompts in that session are theirs. The session also fixed the eval's timing column and edited the README; those changes were checked and brought in during the main session. My friend agreed to the record being published.
+- My friend's prompts in that session, as typed, were:
+  1. `sonuçları çıkar istediği şekilde ver bana` (get the results and give them to me the way they want). Asked which results, they picked the option "Claude ile eval" (eval with Claude).
+  2. `hepsi` (all of them: run all 36 cases, after the first 6 had passed)
+  3. `commit yapma, oturumları export et, bu tabloları da README.md ye yaz 36casei` (do not commit, export the sessions, and write these tables for the 36 cases into README.md)
+
+  They also ran the login command of the eval account. The app was not tested with a real Claude API key, because the API is billed separately from a subscription.
 - In that record, the search results from my friend's mailbox (Claude looked there for the case email), a listing of personal files, private Claude instructions, name, user name, account ids and sign-in link are masked as `[MASKED: private data]`, `[NAME]`, `[USER]` and similar. The conversation and the eval output are kept.
 
 ## Where I directed the work

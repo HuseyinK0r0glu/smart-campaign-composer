@@ -12,11 +12,13 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
 	"campaign-composer/internal/i18n"
+	"campaign-composer/internal/logging"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -52,7 +54,7 @@ func (a API) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { reply(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /readyz", a.ready)
 	mux.Handle("GET /metrics", promhttp.Handler())
-	return mux
+	return logRequests(mux)
 }
 
 // detail is a campaign with everything the review screen needs.
@@ -144,24 +146,28 @@ func (a API) compose(w http.ResponseWriter, r *http.Request) {
 		respond(w, r, nil, err)
 		return
 	}
+	start := time.Now()
+	ctx = logging.With(ctx, slog.String("campaign", id.String()))
+	slog.InfoContext(ctx, "brief received", "characters", utf8.RuneCountInString(brief), "interface", lang)
 	s := newStream(w)
 	defer s.close()
 	s.send("campaign", map[string]any{"id": id})
 
 	status, message, analysis, err := a.runCompose(ctx, id, brief, lang, s)
 	if err != nil {
-		slog.Error("compose", "campaign", id, "err", err, "cause", errors.Unwrap(err))
+		slog.ErrorContext(ctx, "compose", "err", err, "cause", errors.Unwrap(err))
 		status, message = campaign.Failed, publicError(err, lang)
 	}
 	if status != campaign.Draft {
 		if err := a.Store.Finish(ctx, id, status, message, analysis); err != nil {
-			slog.Error("finish compose", "campaign", id, "err", err)
+			slog.ErrorContext(ctx, "finish compose", "err", err)
 		}
 	}
 	composeTotal.WithLabelValues(status).Inc()
+	slog.InfoContext(ctx, "brief finished", "status", status, "took", time.Since(start).Round(time.Millisecond))
 	d, err := a.detail(ctx, id, lang)
 	if err != nil {
-		slog.Error("load composed campaign", "campaign", id, "err", err)
+		slog.ErrorContext(ctx, "load composed campaign", "err", err)
 		s.send("error", map[string]string{"error": publicError(err, lang)})
 		return
 	}
@@ -180,6 +186,8 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s
 	if err != nil {
 		return "", "", &analysis, err
 	}
+	slog.InfoContext(ctx, "audience found", "matched", audience.Matched, "sms_consent", audience.SMS, "email_consent", audience.Email,
+		"no_consent", audience.None, "channels", analysis.Channels, "copy_language", analysis.Language)
 	s.send("audience", map[string]any{"analysis": analysis, "rule_text": analysis.Rule.Describe(lang), "audience": audience})
 	if audience.Matched == audience.None {
 		msg := i18n.New("No users match these criteria. Try a longer time window or remove a criterion.")
@@ -420,7 +428,7 @@ func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 	case errors.As(err, &invalid):
 		reply(w, http.StatusUnprocessableEntity, map[string]any{"error": i18n.Text(err, language(r)), "issues": localize(invalid.Issues, language(r))})
 	default:
-		slog.Error("request failed", "err", err)
+		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		fail(w, r, http.StatusInternalServerError, i18n.New("Something went wrong, try again."))
 	}
 }

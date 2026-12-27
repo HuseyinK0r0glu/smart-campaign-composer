@@ -17,6 +17,8 @@ services:
   mock-provider:
     build: &backend ./backend
     command: ["mockprovider"]
+    environment:
+      LOG_LEVEL: &log ${LOG_LEVEL:-info} # debug shows every message
     restart: unless-stopped
 
   api:
@@ -24,6 +26,7 @@ services:
     command: ["api"]
     environment:
       DATABASE_URL: &db postgres://postgres:postgres@db:5432/postgres
+      LOG_LEVEL: *log
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-6}
     depends_on:
@@ -41,6 +44,7 @@ services:
     command: ["worker"]
     environment:
       DATABASE_URL: *db
+      LOG_LEVEL: *log
       PROVIDER_URL: http://mock-provider:8080
     depends_on:
       api: { condition: service_healthy } # the API applies migrations

@@ -26,6 +26,7 @@ type Message struct {
 	Attempts  int
 	Throttles int
 	Ambiguous bool
+	TakenOver bool // its previous worker let the lease run out
 }
 
 // Queue is the messages table seen as a work queue. Every write by a worker
@@ -38,7 +39,7 @@ type Queue struct{ DB *pgxpool.Pool }
 func (q Queue) Claim(ctx context.Context, channel string, n int) ([]Message, error) {
 	rows, err := q.DB.Query(ctx, `
 		WITH due AS (
-			SELECT id FROM messages
+			SELECT id, status FROM messages
 			WHERE channel = $1 AND status IN ('queued', 'sending') AND due_at <= clock_timestamp()
 			ORDER BY due_at LIMIT $2 FOR UPDATE SKIP LOCKED
 		)
@@ -46,7 +47,7 @@ func (q Queue) Claim(ctx context.Context, channel string, n int) ([]Message, err
 		SET ambiguous = m.ambiguous OR m.status = 'sending', status = 'sending', lease = $3,
 		    due_at = clock_timestamp() + $4::interval, updated_at = now()
 		FROM due WHERE m.id = due.id
-		RETURNING m.id, m.campaign_id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous`,
+		RETURNING m.id, m.campaign_id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous, due.status = 'sending'`,
 		channel, n, uuid.New(), leaseTime)
 	if err != nil {
 		return nil, err
@@ -132,11 +133,29 @@ func (q Queue) Requeue(ctx context.Context, m Message, delay time.Duration, reas
 	return err
 }
 
-// CompleteCampaigns closes campaigns that have no open messages left.
-func (q Queue) CompleteCampaigns(ctx context.Context) error {
-	_, err := q.DB.Exec(ctx, `
+// Completed is a campaign that has just been closed.
+type Completed struct {
+	ID              uuid.UUID
+	Seconds         float64 // since approval
+	Messages, Sent  int
+	Skipped, Failed int
+	Unknown         int
+}
+
+// CompleteCampaigns closes campaigns that have no open messages left. When
+// several workers try at once, each campaign is returned to only one of them.
+func (q Queue) CompleteCampaigns(ctx context.Context) ([]Completed, error) {
+	rows, err := q.DB.Query(ctx, `
+		WITH done AS (
 		UPDATE campaigns c SET status = 'completed', completed_at = now(), updated_at = now()
 		WHERE status = 'sending' AND NOT EXISTS (
-			SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status IN ('queued', 'sending'))`)
-	return err
+			SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status IN ('queued', 'sending'))
+		RETURNING c.id, c.completed_at - COALESCE(c.approved_at, c.completed_at) AS took)
+		SELECT d.id, extract(epoch FROM d.took)::float8, count(m.id), count(*) FILTER (WHERE m.status = 'sent'),
+		       count(*) FILTER (WHERE m.status = 'skipped'), count(*) FILTER (WHERE m.status = 'failed'), count(*) FILTER (WHERE m.status = 'unknown')
+		FROM done d LEFT JOIN messages m ON m.campaign_id = d.id GROUP BY d.id, d.took`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Completed])
 }

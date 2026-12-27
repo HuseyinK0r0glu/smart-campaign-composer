@@ -16,11 +16,13 @@ import (
 	"campaign-composer/internal/config"
 	"campaign-composer/internal/db"
 	"campaign-composer/internal/httpapi"
+	"campaign-composer/internal/logging"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 func main() {
+	logging.Setup(os.Stderr, "api", config.Get("LOG_LEVEL", "info"))
 	if err := run(); err != nil {
 		slog.Error("api", "err", err)
 		os.Exit(1)

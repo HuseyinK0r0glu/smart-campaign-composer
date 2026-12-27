@@ -8,6 +8,7 @@ package delivery
 import (
 	"context"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -43,10 +44,11 @@ type Worker struct {
 	queue    Queue
 	limiter  Limiter
 	provider Provider
+	tally    tally
 }
 
 func NewWorker(pool *pgxpool.Pool, providerURL string) *Worker {
-	return &Worker{Queue{pool}, Limiter{pool}, NewProvider(providerURL)}
+	return &Worker{queue: Queue{pool}, limiter: Limiter{pool}, provider: NewProvider(providerURL)}
 }
 
 // Run blocks until ctx is cancelled and all requests in flight are settled.
@@ -57,12 +59,23 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 	wg.Go(func() {
 		for sleep(ctx, time.Second) {
-			if err := w.queue.CompleteCampaigns(ctx); err != nil && ctx.Err() == nil {
+			done, err := w.queue.CompleteCampaigns(ctx)
+			if err != nil && ctx.Err() == nil {
 				slog.Error("complete campaigns", "err", err)
+			}
+			for _, c := range done {
+				slog.Info("campaign completed", "campaign", c.ID, "messages", c.Messages, "sent", c.Sent, "skipped", c.Skipped,
+					"failed", c.Failed, "unknown", c.Unknown, "seconds", math.Round(c.Seconds*10)/10)
 			}
 		}
 	})
+	wg.Go(func() {
+		for sleep(ctx, reportInterval) {
+			w.tally.report()
+		}
+	})
 	wg.Wait()
+	w.tally.report()
 }
 
 func (w *Worker) runChannel(ctx context.Context, channel string) {
@@ -88,6 +101,9 @@ func (w *Worker) runChannel(ctx context.Context, channel string) {
 		if err != nil && ctx.Err() == nil {
 			slog.Error("claim", "channel", channel, "err", err)
 		}
+		if len(msgs) > 0 {
+			slog.Debug("claimed", "channel", channel, "messages", len(msgs))
+		}
 		for range n - len(msgs) {
 			free <- struct{}{}
 		}
@@ -106,12 +122,16 @@ func (w *Worker) runChannel(ctx context.Context, channel string) {
 // handle takes a claimed message to its next state. Database errors are logged
 // and otherwise ignored: the lease then runs out and the message is claimed again.
 func (w *Worker) handle(ctx context.Context, m Message) {
+	log := slog.With("campaign", m.Campaign, "message", m.ID, "channel", m.Channel)
+	if m.TakenOver {
+		log.Warn("took over a message whose worker stopped; it may have been sent, so the same key is used again")
+	}
 	// State changes must survive shutdown, so they do not use ctx directly.
 	save := func(f func(context.Context) error) {
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTime)
 		defer cancel()
 		if err := f(c); err != nil {
-			slog.Error("save message state", "message", m.ID, "err", err)
+			log.Error("save message state", "err", err)
 		}
 	}
 	giveBack := func(d time.Duration) {
@@ -121,10 +141,14 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 	for {
 		slot, err := w.limiter.Reserve(ctx, m.Channel)
 		if err != nil {
+			if ctx.Err() == nil {
+				log.Error("reserve a rate slot; the message goes back to the queue", "err", err)
+			}
 			giveBack(time.Second)
 			return
 		}
 		if wait := time.Until(slot.Due); wait > maxSlotWait {
+			log.Debug("no slot soon, handed back", "wait", wait.Round(time.Millisecond))
 			giveBack(wait)
 			return
 		}
@@ -134,26 +158,35 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 		}
 		attempt, v, err := w.queue.Begin(ctx, m)
 		if err != nil {
+			if ctx.Err() == nil {
+				log.Error("check before sending; the message goes back to the queue", "err", err)
+			}
 			giveBack(time.Second)
 			return
 		}
 		switch v {
 		case lost:
+			log.Warn("lost the message to another worker, not sending")
 			return
 		case paused:
+			log.Debug("channel was paused meanwhile, waiting for a new slot")
 			continue
 		case noConsent:
+			log.Info("consent withdrawn after approval, not sending")
 			save(func(c context.Context) error { return w.settleUnsent(c, m, "skipped", "consent_withdrawn") })
 			return
 		}
 		if slot.Expired() {
 			slotsMissed.WithLabelValues(m.Channel).Inc()
+			log.Debug("rate slot came too late, taking a new one")
 			save(func(c context.Context) error { return w.queue.Cancel(c, attempt) })
 			continue
 		}
 		start := time.Now()
 		res := w.provider.Send(context.WithoutCancel(ctx), m)
-		providerSeconds.WithLabelValues(m.Channel).Observe(time.Since(start).Seconds())
+		took := time.Since(start)
+		providerSeconds.WithLabelValues(m.Channel).Observe(took.Seconds())
+		log.Debug("provider answered", "outcome", res.outcome, "detail", res.detail, "request", m.Attempts+m.Throttles+1, "took", took.Round(time.Millisecond))
 		attemptsTotal.WithLabelValues(m.Channel, res.outcome).Inc()
 		save(func(c context.Context) error { return w.queue.Log(c, attempt, res.outcome, res.detail) })
 		save(func(c context.Context) error { return w.apply(c, m, res) })
@@ -166,7 +199,7 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 	switch res.outcome {
 	case outcomeSent:
 		m.Attempts++
-		return w.queue.Settle(ctx, m, "sent", res.providerID, "")
+		return w.settle(ctx, m, "sent", res.providerID, "")
 
 	case outcomeThrottled:
 		// Not this message's fault, so it does not use up its retry budget. The
@@ -175,6 +208,10 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 		delay := res.retryAfter
 		if !res.hasRetry {
 			delay = backoff(m.Throttles)
+		}
+		w.tally.add(m.Channel, "throttled")
+		if w.tally.newPause(m.Channel, delay) {
+			slog.Warn("provider answered 429, pausing the channel for all workers", "channel", m.Channel, "wait", delay.Round(time.Millisecond), "retry_after", res.hasRetry)
 		}
 		if err := w.limiter.Pause(ctx, m.Channel, delay); err != nil {
 			slog.Error("pause channel", "channel", m.Channel, "err", err)
@@ -194,7 +231,15 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 		if m.Attempts >= maxAttempts {
 			return w.settleUnsent(ctx, m, "failed", res.detail)
 		}
-		return w.queue.Requeue(ctx, m, max(backoff(m.Attempts), res.retryAfter), res.detail)
+		delay := max(backoff(m.Attempts), res.retryAfter)
+		w.tally.add(m.Channel, "retried")
+		level := slog.LevelDebug // the occasional error is normal and is in the progress line
+		if m.Attempts > 1 {
+			level = slog.LevelInfo
+		}
+		slog.Log(ctx, level, "send failed, will retry", "campaign", m.Campaign, "message", m.ID, "channel", m.Channel,
+			"reason", res.detail, "attempt", m.Attempts, "of", maxAttempts, "wait", delay.Round(time.Millisecond))
+		return w.queue.Requeue(ctx, m, delay, res.detail)
 	}
 }
 
@@ -206,13 +251,22 @@ func (w *Worker) settleUnsent(ctx context.Context, m Message, status, reason str
 	if m.Ambiguous {
 		id, found, err := w.provider.Lookup(ctx, m)
 		if err != nil {
-			return w.queue.Settle(ctx, m, "unknown", "", reason+" unconfirmed")
+			return w.settle(ctx, m, "unknown", "", reason+" unconfirmed")
 		}
 		if found {
-			return w.queue.Settle(ctx, m, "sent", id, "")
+			return w.settle(ctx, m, "sent", id, "")
 		}
 	}
-	return w.queue.Settle(ctx, m, status, "", reason)
+	return w.settle(ctx, m, status, "", reason)
+}
+
+// settle stores and reports the final status of a message.
+func (w *Worker) settle(ctx context.Context, m Message, status, providerID, reason string) error {
+	w.tally.add(m.Channel, status)
+	if status == "failed" || status == "unknown" {
+		slog.Warn("gave up on a message", "campaign", m.Campaign, "message", m.ID, "channel", m.Channel, "status", status, "reason", reason, "attempts", m.Attempts)
+	}
+	return w.queue.Settle(ctx, m, status, providerID, reason)
 }
 
 // sleep waits for d and reports false if ctx ended first.

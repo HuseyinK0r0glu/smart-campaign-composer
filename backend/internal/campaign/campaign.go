@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -240,7 +241,8 @@ func (s Store) Audience(ctx context.Context, rule segment.Rule, lang string) (Au
 // and repeating the approval of the same version reports success without queuing
 // anything again. The unique key on messages is the backstop.
 func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
-	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+	queued := map[string]int{}
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		c, err := get(ctx, tx, id, "FOR UPDATE")
 		if err != nil {
 			return err
@@ -266,11 +268,14 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 			return InvalidError{issues}
 		}
 		var rows [][]any
+		clear(queued)
 		for _, r := range recipients {
 			if r.sms {
+				queued[content.SMS]++
 				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, content.SMS, r.phone, "", content.Render(c.Content.SMSBody, r.vars, c.Language())})
 			}
 			if r.email {
+				queued[content.Email]++
 				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, content.Email, r.address,
 					content.Render(c.Content.EmailSubject, r.vars, c.Language()), content.Render(c.Content.EmailBody, r.vars, c.Language())})
 			}
@@ -282,6 +287,15 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 		_, err = tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = now(), updated_at = now() WHERE id = $1`, id)
 		return err
 	})
+	switch {
+	case err != nil:
+		slog.InfoContext(ctx, "approval not accepted", "campaign", id, "version", version, "reason", err)
+	case len(queued) == 0:
+		slog.InfoContext(ctx, "approval repeated, nothing queued again", "campaign", id, "version", version)
+	default:
+		slog.InfoContext(ctx, "campaign approved, messages queued", "campaign", id, "version", version, "sms", queued[content.SMS], "email", queued[content.Email])
+	}
+	return err
 }
 
 type recipient struct {

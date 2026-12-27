@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"campaign-composer/internal/config"
+	"campaign-composer/internal/logging"
 	"campaign-composer/internal/mockprovider"
 )
 
 func main() {
+	logging.Setup(os.Stderr, "mock-provider", config.Get("LOG_LEVEL", "info"))
 	srv := &http.Server{
 		Addr:              config.Get("ADDR", ":8080"),
 		Handler:           mockprovider.New(mockprovider.DefaultFaults).Handler(),

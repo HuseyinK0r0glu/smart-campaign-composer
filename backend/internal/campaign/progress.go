@@ -2,6 +2,7 @@ package campaign
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -105,7 +106,8 @@ func (s Store) Messages(ctx context.Context, id uuid.UUID, status string, page i
 // Granting consent again does not bring dropped messages back.
 func (s Store) SetConsent(ctx context.Context, userID int64, channel string, granted bool) error {
 	column := map[string]string{"sms": "sms_consent", "email": "email_consent"}[channel]
-	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+	var dropped int64
+	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE users SET `+column+` = $2, consent_updated_at = now() WHERE id = $1`, userID, granted)
 		if err != nil {
 			return err
@@ -118,8 +120,13 @@ func (s Store) SetConsent(ctx context.Context, userID int64, channel string, gra
 		}
 		// An ambiguous message may already have been delivered. The worker settles
 		// it with a status lookup instead of a resend.
-		_, err = tx.Exec(ctx, `UPDATE messages SET status = 'skipped', last_error = 'consent_withdrawn', updated_at = now()
+		tag, err = tx.Exec(ctx, `UPDATE messages SET status = 'skipped', last_error = 'consent_withdrawn', updated_at = now()
 			WHERE user_id = $1 AND channel = $2 AND status = 'queued' AND NOT ambiguous`, userID, channel)
+		dropped = tag.RowsAffected()
 		return err
 	})
+	if err == nil {
+		slog.InfoContext(ctx, "consent changed", "user", userID, "channel", channel, "granted", granted, "queued_messages_dropped", dropped)
+	}
+	return err
 }

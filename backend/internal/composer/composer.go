@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -48,6 +50,18 @@ func (a Analysis) OK() bool { return a.Decision == decisionOK }
 
 type Composer struct{ LLM llm.Client }
 
+func (c Composer) generate(ctx context.Context, req llm.Request, onText func(string)) (string, error) {
+	start := time.Now()
+	out, err := c.LLM.Generate(ctx, req, onText)
+	log := []any{"task", req.Task, "model", c.LLM.Name(), "took", time.Since(start).Round(time.Millisecond)}
+	if err != nil {
+		slog.WarnContext(ctx, "model gave no usable answer", append(log, "err", err)...)
+	} else {
+		slog.DebugContext(ctx, "model answered", append(log, "bytes", len(out))...)
+	}
+	return out, err
+}
+
 // CleanBrief validates the marketer's input and strips control characters.
 func CleanBrief(s string) (string, error) {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -68,7 +82,7 @@ func (c Composer) Analyze(ctx context.Context, brief, lang string) (Analysis, er
 	user := segmentUser(brief, lang)
 	req := llm.Request{Task: llm.TaskSegment, Lang: lang, System: segmentSystem, User: user, Schema: segmentSchema()}
 	for range attempts {
-		out, err := c.LLM.Generate(ctx, req, nil)
+		out, err := c.generate(ctx, req, nil)
 		if errors.Is(err, llm.ErrIncomplete) {
 			continue
 		}
@@ -79,6 +93,7 @@ func (c Composer) Analyze(ctx context.Context, brief, lang string) (Analysis, er
 		if err == nil {
 			return a, nil
 		}
+		slog.WarnContext(ctx, "audience rule rejected by validation", "reason", err)
 		req.User = withRepair(user, out, []string{err.Error()})
 	}
 	return Analysis{}, ErrInvalidOutput
@@ -136,7 +151,7 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest c
 			sink.Reset()
 		}
 		fs := &fieldStream{emit: sink.Delta}
-		out, err := c.LLM.Generate(ctx, req, fs.feed)
+		out, err := c.generate(ctx, req, fs.feed)
 		if errors.Is(err, llm.ErrIncomplete) {
 			continue
 		}
@@ -145,6 +160,7 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest c
 		}
 		var d content.Draft
 		if err := decodeStrict(out, &d); err != nil {
+			slog.WarnContext(ctx, "message draft rejected by validation", "reason", err)
 			req.User = withRepair(user, out, []string{err.Error()})
 			continue
 		}
@@ -157,6 +173,7 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest c
 		for j, is := range issues {
 			problems[j] = is.Field + ": " + is.Message.Error()
 		}
+		slog.WarnContext(ctx, "message draft breaks content rules", "problems", problems)
 		req.User = withRepair(user, out, problems)
 	}
 	if !have {

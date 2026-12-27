@@ -13,6 +13,7 @@ import (
 	"campaign-composer/internal/config"
 	"campaign-composer/internal/db"
 	"campaign-composer/internal/delivery"
+	"campaign-composer/internal/logging"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -20,6 +21,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	logging.Setup(os.Stderr, "worker", config.Get("LOG_LEVEL", "info"))
 	pool, err := db.Open(ctx, config.DatabaseURL())
 	if err != nil {
 		slog.Error("worker", "err", err)
@@ -42,7 +44,8 @@ func main() {
 		}
 	}()
 
-	slog.Info("worker started")
-	delivery.NewWorker(pool, config.Get("PROVIDER_URL", "http://localhost:8090")).Run(ctx)
+	provider := config.Get("PROVIDER_URL", "http://localhost:8090")
+	slog.Info("worker started, waiting for approved campaigns", "provider", provider)
+	delivery.NewWorker(pool, provider).Run(ctx)
 	slog.Info("worker stopped, nothing left in flight")
 }

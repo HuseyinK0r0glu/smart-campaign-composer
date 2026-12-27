@@ -11,8 +11,8 @@ down:
 reset: ## Also delete the database; it is seeded again on the next start
 	docker compose down -v
 
-logs:
-	docker compose logs -f api worker
+logs: ## Follow what the backend does; start with LOG_LEVEL=debug to see every message
+	docker compose logs -f --tail 200 api worker mock-provider
 
 test: ## All tests; only Docker is needed. Backend and web run in parallel.
 	@$(MAKE) --no-print-directory -j2 --output-sync=target test-backend test-web

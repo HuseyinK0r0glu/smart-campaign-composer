@@ -4,6 +4,7 @@ package mockprovider
 
 import (
 	"encoding/json"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
@@ -85,25 +86,31 @@ func (p *Provider) send(w http.ResponseWriter, r *http.Request) {
 		reply(w, 400, map[string]string{"error": "channel, Idempotency-Key, to and body are required"})
 		return
 	}
+	log := slog.With("channel", channel, "message", key)
 	if wait, ok := p.admit(channel, key); !ok {
+		log.Debug("answered 429", "wait", wait.Round(time.Millisecond))
 		p.tooMany(w, wait)
 		return
 	}
 	time.Sleep(p.faults.Latency/2 + rand.N(p.faults.Latency+1))
 	if hit(p.faults.Error) {
+		log.Debug("simulated fault: 500, not accepted")
 		reply(w, 500, map[string]string{"error": "internal error"})
 		return
 	}
 	id := p.accept(channel, key, msg.To, msg.Campaign+"\n"+msg.Subject+"\n"+msg.Body)
 	if hit(p.faults.Slow) {
+		log.Debug("simulated fault: accepted, slow answer", "delay", p.faults.SlowDelay)
 		time.Sleep(p.faults.SlowDelay)
 	}
 	if hit(p.faults.Drop) {
+		log.Debug("simulated fault: accepted, connection dropped")
 		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 			conn.Close()
 			return
 		}
 	}
+	log.Debug("accepted", "id", id)
 	reply(w, 202, map[string]string{"id": id})
 }
 
@@ -125,6 +132,7 @@ func (p *Provider) admit(channel, key string) (time.Duration, bool) {
 
 	if hit(p.faults.Throttle) && now.After(p.throttled[channel]) {
 		p.throttled[channel] = now.Add(time.Duration(1+rand.IntN(2)) * time.Second)
+		slog.Info("simulated fault: answering 429 for a while", "channel", channel, "for", p.throttled[channel].Sub(now))
 	}
 	wait := p.throttled[channel].Sub(now)
 	if len(window) > rateLimit {

@@ -71,6 +71,8 @@ Each section gives the decision, the reason and the alternative that was rejecte
 
 ## Languages
 
+**Both languages, in the UI and the backend.** The first version was only in Turkish and the second only in English. After reviewing it I asked for both, with a switch.
+
 **The interface language and the language of the copy are separate.** A marketer can read the app in English and send a campaign in Turkish. The switch decides labels, errors, the audience description and the AI's questions. The copy follows the brief, unless the brief asks for another language. The name fallback ("valued customer" / "değerli müşterimiz") and city spelling follow the copy, because recipients see them.
 
 **English text is the key, Turkish is a catalogue.** Two languages do not justify a translation library. A test parses the source and fails if a backend text has no Turkish or takes different arguments; in the web, the type checker compares the two dictionaries.

@@ -84,7 +84,7 @@ One campaign was sent to all 5,000 users on a running Compose setup (7,459 messa
 
 ## Eval results
 
-All 36 cases, one run on 2026-12-27, `sonnet` through Claude Code on a developer's subscription (not the API, not the app's default model): **36/36 passed**.
+All 36 cases, one run on 2026-12-27, `sonnet` through Claude Code (not the API, not the app's default model): **36/36 passed**. I had no Pro account available at the time, so a friend ran it on theirs, with their permission. The raw output is in `ai-sessions/d5f8cd4a-87b5-411e-91c3-322af48438f5.jsonl`.
 
 A pass means the right decision, exactly the expected users, channels and language, and copy without rule violations. The app may repair an invalid answer once, so a pass is not always a first answer. "–": only the decision is checked, because no audience should be produced.
 
@@ -138,7 +138,7 @@ A pass means the right decision, exactly the expected users, channels and langua
 
 ## Limitations
 
-- **The real Claude API has not been tried.** No API key was available. The API client was tested against a server that imitates the streaming format of the Messages API. On 2026-12-27 all 36 eval cases ran with `sonnet` through Claude Code on a developer's subscription: 36/36 passed, 4–11 s per case. This is a single run on briefs written together with the prompts; it says nothing about the app's default model or the API client.
+- **The real Claude API has not been tried.** No API key was available. The API client was tested against a server that imitates the streaming format of the Messages API. On 2026-12-27 all 36 eval cases ran with `sonnet` through Claude Code on a friend's subscription: 36/36 passed, 4–11 s per case. This is a single run on briefs written together with the prompts; it says nothing about the app's default model or the API client.
 - The mock LLM is rule-based and recognizes a limited set of English and Turkish patterns. It passes 31 of the 36 eval cases and cannot handle briefs that contain "or", ask for a third language or are deceptive. This score says nothing about the accuracy of the real model.
 - The copy languages the app knows are English and Turkish. The real model can write in another language if the brief asks, but a missing name is then filled with the English "valued customer".
 - Text written by the AI (its questions and notes) stays in the language it was written in when the switch is used.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Campaign, type Channel, type Field, type Text, type Vars } from '../api'
-import { channelName, LIMITS, longestLength, nameFallback, num, smsParts, render, VARIABLES } from '../text'
+import { channelName, fullDate, LIMITS, localInput, longestLength, nameFallback, num, smsParts, render, VARIABLES, zone } from '../text'
 import { EmailPreview, SmsPreview } from './Preview'
 import { ChannelIcon } from './Status'
 import { useT } from '../i18n'
@@ -13,7 +13,8 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
   const t = useT()
   const [edit, setEdit] = useState<Edit>({ channels: campaign.channels, texts: campaign.texts })
   const [dirty, setDirty] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<false | 'now' | 'later'>(false)
+  const [time, setTime] = useState('') // of the datetime-local input
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<{ text: string; stale?: boolean }>()
   const [person, setPerson] = useState(0)
@@ -76,11 +77,22 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
   const toggle = (ch: Channel) =>
     change({ ...edit, channels: ALL.filter((c) => (c === ch ? !edit.channels.includes(c) : edit.channels.includes(c))) })
 
+  const at = new Date(time)
+  const future = at.getTime() > Date.now() // false for an incomplete date too
+
+  function planLater() {
+    const hour = new Date()
+    hour.setHours(hour.getHours() + 2, 0, 0, 0)
+    if (!future) setTime(localInput(hour))
+    setConfirming('later')
+  }
+
   async function approve() {
+    if (confirming === 'later' && !future) return
     setSending(true)
     if (await save()) {
       try {
-        onChange(await api.approve(campaign.id, latest.current.version))
+        onChange(await api.approve(campaign.id, latest.current.version, confirming === 'later' ? at : undefined))
         return
       } catch (e) {
         const err = e as ApiError
@@ -101,6 +113,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
 
   return (
     <>
+      {campaign.start_problem && <div className="notice bad not-started" role="status"><p>{t.startProblems[campaign.start_problem]}</p></div>}
       <div className="stage-head">
         <h2>{t.messages}</h2>
         <label className="person">
@@ -160,8 +173,15 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
         <div aria-live="polite">
           {error ? (
             <p className="error">{error.text} {error.stale && <button className="link" onClick={() => location.reload()}>{t.refresh}</button>}</p>
-          ) : confirming ? (
+          ) : confirming === 'now' ? (
             <p><strong>{t.confirm(num(total))}</strong> {t.noUndo}</p>
+          ) : confirming ? (
+            <div className="when">
+              <label>{t.sendingTime}
+                <input type="datetime-local" value={time} min={localInput(new Date())} disabled={sending} onChange={(e) => setTime(e.target.value)} />
+              </label>
+              {future ? <p><strong>{fullDate(at)}</strong> ({zone(at)}). {t.audienceLater}</p> : <p className="error">{t.notPast}</p>}
+            </div>
           ) : blocked ? (
             <p>{t.fixFirst}</p>
           ) : total === 0 ? (
@@ -174,10 +194,15 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
         {confirming ? (
           <div className="actions">
             <button className="secondary" onClick={() => setConfirming(false)} disabled={sending}>{t.cancel}</button>
-            <button className="primary" onClick={approve} disabled={sending} autoFocus>{sending ? t.starting : t.send(num(total))}</button>
+            <button className="primary" onClick={approve} disabled={sending || (confirming === 'later' && !future)} autoFocus={confirming === 'now'}>
+              {confirming === 'later' ? (sending ? t.scheduling : t.scheduleFor(num(total))) : sending ? t.starting : t.send(num(total))}
+            </button>
           </div>
         ) : (
-          <button className="primary" onClick={() => setConfirming(true)} disabled={blocked || total === 0}>{t.approve}</button>
+          <div className="actions">
+            <button className="secondary" onClick={planLater} disabled={blocked || total === 0}>{t.schedule}</button>
+            <button className="primary" onClick={() => setConfirming('now')} disabled={blocked || total === 0}>{t.approve}</button>
+          </div>
         )}
       </div>
     </>

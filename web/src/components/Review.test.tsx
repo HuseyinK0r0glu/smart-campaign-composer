@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -9,7 +10,7 @@ const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'Izmir' }
 const campaign: Campaign = {
   id: 'c1', brief: 'b', status: 'draft', llm: 'mock', message: '', analysis: null, channels: ['sms', 'email'],
   language_mode: 'single', texts: [{ language: 'en', content: { sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Hello' } }],
-  version: 1, created_at: '2026-01-01T00:00:00Z', approved_at: null, completed_at: null, rule_text: [],
+  version: 1, created_at: '2026-01-01T00:00:00Z', approved_at: null, scheduled_at: null, start_problem: null, completed_at: null, rule_text: [],
   audience: { matched: 10, sms: 6, email: 8, none: 1, groups: [{ language: 'en', sms: 6, email: 8, longest: vars, sample: [vars] }] }, issues: [],
 }
 
@@ -32,7 +33,7 @@ test('nothing is sent without a second, explicit confirmation', async () => {
   expect(api.approve).not.toHaveBeenCalled()
   screen.getByText(/cannot be undone/)
   await userEvent.click(button('Send 14 messages'))
-  expect(api.approve).toHaveBeenCalledExactlyOnceWith('c1', 1)
+  expect(api.approve).toHaveBeenCalledExactlyOnceWith('c1', 1, undefined)
   await screen.findByText('sending now')
 })
 
@@ -44,7 +45,7 @@ test('an edit made right before approval is saved first, and that version is app
   await userEvent.click(button('Send 14 messages'))
   await screen.findByText('sending now')
   expect(vi.mocked(api.edit).mock.lastCall?.[3][0]!.content.sms_body).toBe('Hi {{first_name}}!')
-  expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length)
+  expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length, undefined)
 })
 
 test('turning a channel off changes the total', async () => {
@@ -99,4 +100,22 @@ test('a problem in the version that is not on screen blocks approval and is mark
   expect((button('Approve and send') as HTMLButtonElement).disabled).toBe(true)
   await userEvent.click(button(/Turkish.*Has a problem/))
   screen.getByText('Too long')
+})
+
+test('a later time is chosen in the local zone; a past one is refused', async () => {
+  render(<Harness />)
+  await userEvent.click(button('Schedule'))
+  const input = screen.getByLabelText('Sending time')
+  fireEvent.change(input, { target: { value: '2020-01-01T10:00' } })
+  screen.getByText('Choose a time in the future.')
+  expect((button('Schedule 14 messages') as HTMLButtonElement).disabled).toBe(true)
+  const year = new Date().getFullYear() + 1
+  fireEvent.change(input, { target: { value: `${year}-03-05T10:30` } })
+  await userEvent.click(button('Schedule 14 messages'))
+  expect(vi.mocked(api.approve).mock.lastCall?.[2]).toEqual(new Date(year, 2, 5, 10, 30))
+})
+
+test('a campaign that could not start says why', () => {
+  render(<Harness initial={{ ...campaign, start_problem: 'nobody' }} />)
+  screen.getByText(/nobody in the audience could be contacted/)
 })

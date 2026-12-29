@@ -8,6 +8,7 @@ const icons: Record<CampaignStatus, ReactNode> = {
   draft: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   needs_input: <><path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" /><path d="M12 7.5v3.5M12 14h.01" /></>,
   failed: <path d="M6 6l12 12M18 6L6 18" />,
+  scheduled: <><rect x="4" y="5" width="16" height="15" rx="2.5" /><path d="M4 10h16M8.5 3v4M15.5 3v4" /></>,
   sending: <path d="M21 3L10 14M21 3l-7 18-4-7-7-4z" />,
   completed: <path d="M4.5 12.5l5 5 10-11" />,
 }

@@ -36,6 +36,46 @@ type Draft struct {
 	EmailBody    string `json:"email_body"`
 }
 
+// Key tells the texts of one campaign apart.
+type Key struct {
+	Language string `json:"language"`
+}
+
+// Prefix is what the model's output fields of this text start with.
+func (k Key) Prefix() string { return k.Language + "_" }
+
+// Text is the copy for one part of the audience.
+type Text struct {
+	Key
+	Draft
+}
+
+// Target is who a text is for: the channels it is needed on and the longest
+// value of each variable among its recipients.
+type Target struct {
+	Key
+	Channels []string
+	Longest  Vars
+}
+
+// Find returns the text with key k, or an empty one.
+func Find(texts []Text, k Key) Text {
+	for _, t := range texts {
+		if t.Key == k {
+			return t
+		}
+	}
+	return Text{Key: k}
+}
+
+// Links returns the links in all texts.
+func Links(texts []Text) (links []string) {
+	for _, t := range texts {
+		links = append(links, t.Links()...)
+	}
+	return links
+}
+
 // Normalize composes Unicode (so "ş" counts as one character everywhere) and
 // trims outer whitespace.
 func (d Draft) Normalize() Draft {
@@ -82,6 +122,7 @@ func Render(tmpl string, v Vars, lang string) string {
 
 // Issue is a problem with a draft. Blocking issues prevent approval.
 type Issue struct {
+	Key
 	Field    string
 	Message  *i18n.Msg
 	Blocking bool
@@ -97,7 +138,9 @@ func Blocking(issues []Issue) bool {
 // personalization is not a limit.
 func Validate(d Draft, channels []string, longest Vars, lang string) []Issue {
 	issues := []Issue{}
-	add := func(field string, m *i18n.Msg) { issues = append(issues, Issue{field, m, true}) }
+	add := func(field string, m *i18n.Msg) {
+		issues = append(issues, Issue{Field: field, Message: m, Blocking: true})
+	}
 	check := func(field string, label *i18n.Msg, text string, limit int) {
 		if text == "" {
 			add(field, i18n.New("%s cannot be empty.", label))
@@ -254,15 +297,15 @@ func Grounding(brief string, addedLinks []string, d Draft, channels []string) []
 	check := func(field, text string) {
 		for _, l := range linkRe.FindAllString(text, -1) {
 			if !links[LinkKey(l)] {
-				issues = append(issues, Issue{field, i18n.New("Contains a link that is not in the brief: %s", l), true})
+				issues = append(issues, Issue{Field: field, Message: i18n.New("Contains a link that is not in the brief: %s", l), Blocking: true})
 			}
 		}
 		for _, n := range numbers(text) {
 			switch {
 			case n.percent && !percentages[n.value]:
-				issues = append(issues, Issue{field, i18n.New("Contains a percentage that is not in the brief: %s%%. Check that it is correct.", n.text), false})
+				issues = append(issues, Issue{Field: field, Message: i18n.New("Contains a percentage that is not in the brief: %s%%. Check that it is correct.", n.text)})
 			case !n.percent && !known[n.value]:
-				issues = append(issues, Issue{field, i18n.New("Contains a number that is not in the brief: %s. Check that it is correct.", n.text), false})
+				issues = append(issues, Issue{Field: field, Message: i18n.New("Contains a number that is not in the brief: %s. Check that it is correct.", n.text)})
 			}
 		}
 	}

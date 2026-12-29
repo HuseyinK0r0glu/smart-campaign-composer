@@ -32,7 +32,7 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 		dbtest.User(t, pool, fmt.Sprintf("Ali%d", i), "Izmir", true, true)
 	}
 	s := campaign.Store{DB: pool}
-	id, err := s.Create(bg, "test brief", "mock")
+	id, err := s.Create(bg, campaign.New{Brief: "test brief", LLM: "mock"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 		t.Fatal(err)
 	}
 	if err := s.SaveDraft(bg, id, composer.Analysis{Decision: "ok", Rule: rule, Channels: channels},
-		content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}); err != nil {
+		[]content.Text{{Key: content.Key{Language: "en"}, Draft: content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(bg, id, 1); err != nil {
@@ -269,6 +269,54 @@ func Test429PausesTheChannelAndKeepsTheBudget(t *testing.T) {
 				t.Error("the other channel must not be paused")
 			}
 		})
+	}
+}
+
+// Pauses that follow each other must not cost a live worker its message.
+func TestLeaseIsRenewedDuringPauses(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{})
+	w := NewWorker(pool, serve(t, provider.Handler()))
+	approved(t, pool, 1, "sms")
+	pause := func(d time.Duration) {
+		if err := w.limiter.Pause(bg, "sms", d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pause(time.Second)
+	m := claimOne(t, w, "sms")
+	// Earlier pauses have used up most of the lease.
+	if _, err := pool.Exec(bg, `UPDATE messages SET due_at = clock_timestamp() + interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); w.handle(bg, m) }()
+	time.Sleep(500 * time.Millisecond)
+	pause(2500 * time.Millisecond) // until 3 s, seen when the first pause ends
+	time.Sleep(2 * time.Second)
+	if msgs, err := w.queue.Claim(bg, "sms", 1); err != nil || len(msgs) != 0 {
+		t.Errorf("another worker took the message from a live one: %v %v", msgs, err)
+	}
+	<-done
+	if s := stateOf(t, pool, m.ID); s.Status != "sent" || s.Ambiguous || provider.Stats().Requests != 1 {
+		t.Errorf("%+v, %+v", s, provider.Stats())
+	}
+}
+
+func TestRenewNeedsTheLease(t *testing.T) {
+	pool := dbtest.New(t)
+	w := NewWorker(pool, "http://unused")
+	approved(t, pool, 1, "sms")
+	first := claimOne(t, w, "sms")
+	if _, err := pool.Exec(bg, `UPDATE messages SET due_at = clock_timestamp()`); err != nil {
+		t.Fatal(err)
+	}
+	second := claimOne(t, w, "sms")
+	if owned, err := w.queue.Renew(bg, first); owned || err != nil {
+		t.Errorf("a lost lease was renewed: %v %v", owned, err)
+	}
+	if owned, err := w.queue.Renew(bg, second); !owned || err != nil {
+		t.Errorf("the owner could not renew: %v %v", owned, err)
 	}
 }
 

@@ -13,7 +13,7 @@ func TestListFiltersAndSorts(t *testing.T) {
 	s := Store{DB: pool}
 	add := func(brief string, status contract.CampaignStatus, daysAgo, messages int) {
 		t.Helper()
-		id, err := s.Create(t.Context(), brief, "mock")
+		id, err := s.Create(t.Context(), New{Brief: brief, LLM: "mock"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -22,8 +22,8 @@ func TestListFiltersAndSorts(t *testing.T) {
 		}
 		for range messages {
 			user := dbtest.User(t, pool, "Ali", "Izmir", true, true)
-			if _, err := pool.Exec(t.Context(), `INSERT INTO messages (id, campaign_id, user_id, channel, recipient, subject, body)
-				VALUES (gen_random_uuid(), $1, $2, 'sms', '', '', 'x')`, id, user); err != nil {
+			if _, err := pool.Exec(t.Context(), `INSERT INTO messages (id, campaign_id, user_id, channel, recipient, language, subject, body)
+				VALUES (gen_random_uuid(), $1, $2, 'sms', '', 'en', '', 'x')`, id, user); err != nil {
 				t.Fatal(err)
 			}
 		}

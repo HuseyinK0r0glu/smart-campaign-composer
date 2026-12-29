@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Campaign, Channel, MessageStatus, Progress } from '../api'
 import { messageStatuses, channelName, num } from '../text'
 import { DotField } from './DotField'
@@ -59,12 +59,24 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
       </div>
       <details className="sent-content">
         <summary>{t.approved}</summary>
-        {channels.includes('sms') && <><h3>SMS</h3><p>{campaign.content.sms_body}</p></>}
-        {channels.includes('email') && <><h3>{t.email}</h3><p><strong>{campaign.content.email_subject}</strong></p><p>{campaign.content.email_body}</p></>}
+        <ApprovedTexts campaign={campaign} />
       </details>
       <Recipients id={campaign.id} active={p.status === 'sending'} />
     </div>
   )
+}
+
+function ApprovedTexts({ campaign }: { campaign: Campaign }) {
+  const t = useT()
+  return campaign.texts.map(({ language, content }) => {
+    const name = campaign.texts.length > 1 ? ` · ${t.languages[language]}` : ''
+    return (
+      <Fragment key={language}>
+        {campaign.channels.includes('sms') && <><h3>SMS{name}</h3><p>{content.sms_body}</p></>}
+        {campaign.channels.includes('email') && <><h3>{t.email}{name}</h3><p><strong>{content.email_subject}</strong></p><p>{content.email_body}</p></>}
+      </Fragment>
+    )
+  })
 }
 
 function ChannelProgress({ channel, p }: { channel: Channel; p: Progress }) {

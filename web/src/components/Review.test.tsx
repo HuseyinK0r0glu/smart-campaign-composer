@@ -8,9 +8,9 @@ import { Review } from './Review'
 const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'Izmir' }
 const campaign: Campaign = {
   id: 'c1', brief: 'b', status: 'draft', llm: 'mock', message: '', analysis: null, channels: ['sms', 'email'],
-  content: { sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Hello' },
+  language_mode: 'single', texts: [{ language: 'en', content: { sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Hello' } }],
   version: 1, created_at: '2026-01-01T00:00:00Z', approved_at: null, completed_at: null, rule_text: [],
-  audience: { matched: 10, sms: 6, email: 8, none: 1, longest: vars, sample: [vars] }, issues: [],
+  audience: { matched: 10, sms: 6, email: 8, none: 1, groups: [{ language: 'en', sms: 6, email: 8, longest: vars, sample: [vars] }] }, issues: [],
 }
 
 function Harness({ initial = campaign }: { initial?: Campaign }) {
@@ -19,7 +19,7 @@ function Harness({ initial = campaign }: { initial?: Campaign }) {
 }
 
 beforeEach(() => {
-  vi.spyOn(api, 'edit').mockImplementation(async (_id, version, channels, content) => ({ ...campaign, version: version + 1, channels, content }))
+  vi.spyOn(api, 'edit').mockImplementation(async (_id, version, channels, texts) => ({ ...campaign, version: version + 1, channels, texts }))
   vi.spyOn(api, 'approve').mockImplementation(async () => ({ ...campaign, status: 'sending' }))
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -43,7 +43,7 @@ test('an edit made right before approval is saved first, and that version is app
   await userEvent.click(button('Approve and send'))
   await userEvent.click(button('Send 14 messages'))
   await screen.findByText('sending now')
-  expect(vi.mocked(api.edit).mock.lastCall?.[3].sms_body).toBe('Hi {{first_name}}!')
+  expect(vi.mocked(api.edit).mock.lastCall?.[3][0]!.content.sms_body).toBe('Hi {{first_name}}!')
   expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length)
 })
 
@@ -56,7 +56,7 @@ test('turning a channel off changes the total', async () => {
 })
 
 test('blocking issues prevent approval', () => {
-  render(<Harness initial={{ ...campaign, issues: [{ field: 'sms_body', message: 'Invented link', blocking: true }] }} />)
+  render(<Harness initial={{ ...campaign, issues: [{ language: 'en', field: 'sms_body', message: 'Invented link', blocking: true }] }} />)
   screen.getByText('Invented link')
   expect((button('Approve and send') as HTMLButtonElement).disabled).toBe(true)
 })
@@ -69,4 +69,34 @@ test('a conflict is explained and nothing is approved', async () => {
   button('Refresh the page')
   await userEvent.click(button('Approve and send')).catch(() => undefined)
   expect(api.approve).not.toHaveBeenCalled()
+})
+
+const both: Campaign = {
+  ...campaign, language_mode: 'recipient',
+  texts: [campaign.texts[0]!, { language: 'tr', content: { sms_body: 'Selam {{first_name}}, {{city}}', email_subject: 'Konu', email_body: 'Merhaba' } }],
+  audience: { ...campaign.audience!, groups: [
+    { language: 'en', sms: 2, email: 3, longest: vars, sample: [vars] },
+    { language: 'tr', sms: 4, email: 5, longest: { ...vars, first_name: '' }, sample: [{ ...vars, first_name: '' }] },
+  ] },
+}
+
+test('each version is shown to its own people, edited alone and saved with the other', async () => {
+  render(<Harness initial={both} />)
+  screen.getByText('Hi Ayşe')
+  await userEvent.click(button(/Turkish.*4 SMS · 5 Email/))
+  screen.getByText('Selam değerli müşterimiz, İzmir')
+  screen.getByText('To 4 people')
+  await userEvent.type(screen.getByLabelText('SMS text'), '!')
+  await userEvent.click(button('Approve and send'))
+  await userEvent.click(button('Send 14 messages'))
+  await screen.findByText('sending now')
+  expect(vi.mocked(api.edit).mock.lastCall?.[3].map((x) => x.content.sms_body)).toEqual(['Hi {{first_name}}', 'Selam {{first_name}}, {{city}}!'])
+})
+
+test('a problem in the version that is not on screen blocks approval and is marked', async () => {
+  render(<Harness initial={{ ...both, issues: [{ language: 'tr', field: 'sms_body', message: 'Too long', blocking: true }] }} />)
+  expect(screen.queryByText('Too long')).toBeNull()
+  expect((button('Approve and send') as HTMLButtonElement).disabled).toBe(true)
+  await userEvent.click(button(/Turkish.*Has a problem/))
+  screen.getByText('Too long')
 })

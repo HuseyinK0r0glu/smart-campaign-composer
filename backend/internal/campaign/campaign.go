@@ -39,6 +39,7 @@ var (
 	ErrNotFound = i18n.New("campaign not found")
 	ErrVersion  = i18n.New("the campaign changed while you were viewing it, refresh the page and check the latest version")
 	ErrState    = i18n.New("the campaign is not in the right state for this action")
+	ErrTexts    = i18n.New("every version of the copy has to be sent back")
 	ErrNobody   = i18n.New("nobody in this audience has consented to the selected channels")
 )
 
@@ -50,43 +51,134 @@ var errInvalid = i18n.New("the content is not ready for approval")
 func (InvalidError) Error() string { return errInvalid.Error() }
 func (InvalidError) Unwrap() error { return errInvalid }
 
+// New is what the marketer asks for.
+type New struct {
+	Brief, LLM   string
+	LanguageMode contract.LanguageMode // empty: single
+}
+
 type Campaign struct {
-	ID          uuid.UUID
-	Brief       string
-	Status      contract.CampaignStatus
-	LLM         string
-	Message     string
-	Analysis    *composer.Analysis
-	Channels    []string
-	Content     content.Draft
-	AddedLinks  []string
-	Version     int
-	CreatedAt   time.Time
-	ApprovedAt  *time.Time
-	CompletedAt *time.Time
+	ID           uuid.UUID
+	Brief        string
+	Status       contract.CampaignStatus
+	LLM          string
+	Message      string
+	Analysis     *composer.Analysis
+	Channels     []string
+	LanguageMode contract.LanguageMode
+	Texts        []content.Text
+	AddedLinks   []string
+	Version      int
+	CreatedAt    time.Time
+	ApprovedAt   *time.Time
+	CompletedAt  *time.Time
 }
 
-// Issues checks the content against the channel limits and the brief.
-func (c Campaign) Issues(longest content.Vars) []content.Issue {
-	return composer.Check(c.Brief, c.AddedLinks, c.Content, c.Channels, longest, c.Language())
+// Issues checks every text somebody will get against the channel limits and the brief.
+func (c Campaign) Issues(groups []Group) []content.Issue {
+	return composer.Check(c.Brief, c.AddedLinks, c.Texts, Targets(groups, c.Channels))
 }
 
-// Language is the language the copy is written in.
-func (c Campaign) Language() string {
-	if c.Analysis == nil {
-		return i18n.EN
+// Plan says how the audience is divided among the texts.
+type Plan struct {
+	Mode     contract.LanguageMode
+	Language string // of the brief; everyone's in single mode
+}
+
+func (c Campaign) Plan() Plan {
+	p := Plan{c.LanguageMode, i18n.EN}
+	if c.Analysis != nil && c.Analysis.Language != "" {
+		p.Language = c.Analysis.Language
 	}
-	return c.Analysis.Language
+	return p
+}
+
+// Keys lists the texts of the plan, the language of the brief first.
+func (p Plan) Keys() []content.Key {
+	keys := []content.Key{{Language: p.Language}}
+	if p.Mode == contract.LanguageModeRecipient {
+		for _, l := range i18n.Languages {
+			if l != p.Language {
+				keys = append(keys, content.Key{Language: l})
+			}
+		}
+	}
+	return keys
+}
+
+// languageSQL is the language user u is written to in. n is the number of the
+// parameter that holds p.fixed().
+func (p Plan) languageSQL(n int) string {
+	return fmt.Sprintf(`COALESCE(NULLIF($%d::text, ''), u.preferred_language)`, n)
+}
+
+// fixed is the language everyone gets, or empty if each gets their own.
+func (p Plan) fixed() string {
+	if p.Mode == contract.LanguageModeRecipient {
+		return ""
+	}
+	return p.Language
 }
 
 // Audience is who a rule reaches right now.
 type Audience struct {
-	Matched int          // users matching the rule
-	SMS     int          // of those, users who allow SMS
-	Email   int          // of those, users who allow e-mail
-	None    int          // of those, users who allow neither
-	Longest content.Vars // longest value of each variable
-	Sample  []content.Vars
+	Matched int     // users matching the rule
+	SMS     int     // of those, users who allow SMS
+	Email   int     // of those, users who allow e-mail
+	None    int     // of those, users who allow neither
+	Groups  []Group // one for each text of the plan
+}
+
+// Group is the part of the audience that gets one text.
+type Group struct {
+	content.Key
+	SMS, Email int
+	Longest    content.Vars // longest value of each variable
+	Sample     []content.Vars
+}
+
+// Targets are the texts that have to be valid: a text nobody gets on a channel
+// is not checked for that channel.
+func Targets(groups []Group, channels []string) []content.Target {
+	var out []content.Target
+	for _, g := range groups {
+		t := content.Target{Key: g.Key, Longest: g.Longest}
+		for _, ch := range channels {
+			if ch == content.SMS && g.SMS > 0 || ch == content.Email && g.Email > 0 {
+				t.Channels = append(t.Channels, ch)
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// AllTargets asks for every text on every channel, for writing them: the
+// audience can still change before approval.
+func AllTargets(groups []Group, channels []string) []content.Target {
+	out := make([]content.Target, len(groups))
+	for i, g := range groups {
+		out[i] = content.Target{Key: g.Key, Channels: channels, Longest: g.Longest}
+	}
+	return out
+}
+
+// emptyGroups has a group for every text, so that a text nobody gets is there too.
+func (p Plan) emptyGroups() []Group {
+	var groups []Group
+	for _, k := range p.Keys() {
+		groups = append(groups, Group{Key: k, Longest: content.Vars{FirstName: i18n.NameFallback(k.Language)}})
+	}
+	return groups
+}
+
+func find(groups []Group, k content.Key) *Group {
+	for i := range groups {
+		if groups[i].Key == k {
+			return &groups[i]
+		}
+	}
+	return nil
 }
 
 type Store struct{ DB *pgxpool.Pool }
@@ -96,21 +188,25 @@ type querier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func (s Store) Create(ctx context.Context, brief, llm string) (uuid.UUID, error) {
+func (s Store) Create(ctx context.Context, n New) (uuid.UUID, error) {
 	id := uuid.Must(uuid.NewV7())
-	_, err := s.DB.Exec(ctx, `INSERT INTO campaigns (id, brief, status, llm) VALUES ($1, $2, $3, $4)`, id, brief, Composing, llm)
+	_, err := s.DB.Exec(ctx, `INSERT INTO campaigns (id, brief, status, llm, language_mode) VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, ''), 'single'))`,
+		id, n.Brief, Composing, n.LLM, n.LanguageMode)
 	return id, err
 }
 
-const columns = `id, brief, status, llm, message, analysis, channels, sms_body, email_subject, email_body, added_links, version, created_at, approved_at, completed_at`
+const columns = `id, brief, status, llm, message, analysis, channels, language_mode, texts, added_links, version, created_at, approved_at, completed_at`
 
 func scan(row pgx.CollectableRow) (Campaign, error) {
 	var c Campaign
-	var analysis []byte
+	var analysis, texts []byte
 	err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.LLM, &c.Message, &analysis, &c.Channels,
-		&c.Content.SMSBody, &c.Content.EmailSubject, &c.Content.EmailBody, &c.AddedLinks, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.CompletedAt)
+		&c.LanguageMode, &texts, &c.AddedLinks, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.CompletedAt)
 	if err == nil && analysis != nil {
 		err = json.Unmarshal(analysis, &c.Analysis)
+	}
+	if err == nil {
+		err = json.Unmarshal(texts, &c.Texts)
 	}
 	return c, err
 }
@@ -144,16 +240,15 @@ func (s Store) Finish(ctx context.Context, id uuid.UUID, status contract.Campaig
 }
 
 // SaveDraft ends composing with a draft ready for review.
-func (s Store) SaveDraft(ctx context.Context, id uuid.UUID, a composer.Analysis, d content.Draft) error {
-	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'draft', analysis = $2, channels = $3,
-		sms_body = $4, email_subject = $5, email_body = $6, updated_at = now()
-		WHERE id = $1 AND status = 'composing'`, id, a, a.Channels, d.SMSBody, d.EmailSubject, d.EmailBody)
+func (s Store) SaveDraft(ctx context.Context, id uuid.UUID, a composer.Analysis, texts []content.Text) error {
+	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'draft', analysis = $2, channels = $3, texts = $4, updated_at = now()
+		WHERE id = $1 AND status = 'composing'`, id, a, a.Channels, texts)
 	return err
 }
 
-// Edit replaces the content and channels of a draft. version must be the one the
-// editor was looking at.
-func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []string, d content.Draft) (Campaign, error) {
+// Edit replaces the texts and channels of a draft. version must be the one the
+// editor was looking at, and texts must hold every text the campaign has.
+func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []string, texts []content.Text) (Campaign, error) {
 	var out Campaign
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		c, err := get(ctx, tx, id, "FOR UPDATE")
@@ -166,22 +261,32 @@ func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []s
 		if c.Version != version {
 			return ErrVersion
 		}
-		d = d.Normalize()
+		if len(texts) != len(c.Texts) {
+			return ErrTexts
+		}
+		edited := make([]content.Text, len(c.Texts)) // in the stored order
+		for i, old := range c.Texts {
+			at := slices.IndexFunc(texts, func(t content.Text) bool { return t.Key == old.Key })
+			if at < 0 {
+				return ErrTexts
+			}
+			edited[i] = content.Text{Key: old.Key, Draft: texts[at].Normalize()}
+		}
 		// A link that was not there before this edit was typed by a person.
 		// Compared as Grounding compares them: adding punctuation after a link
 		// that was already there does not make it a person's link.
 		before := map[string]bool{}
-		for _, l := range c.Content.Links() {
+		for _, l := range content.Links(c.Texts) {
 			before[content.LinkKey(l)] = true
 		}
-		for _, l := range d.Links() {
+		for _, l := range content.Links(edited) {
 			if !before[content.LinkKey(l)] {
 				c.AddedLinks = append(c.AddedLinks, l)
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE campaigns SET channels = $2, sms_body = $3, email_subject = $4, email_body = $5,
-			added_links = $6, version = version + 1, updated_at = now() WHERE id = $1`,
-			id, channels, d.SMSBody, d.EmailSubject, d.EmailBody, c.AddedLinks); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE campaigns SET channels = $2, texts = $3,
+			added_links = $4, version = version + 1, updated_at = now() WHERE id = $1`,
+			id, channels, edited, c.AddedLinks); err != nil {
 			return err
 		}
 		out, err = get(ctx, tx, id, "")
@@ -190,33 +295,51 @@ func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []s
 	return out, err
 }
 
-// Audience counts who the rule reaches. The consent split is computed here, not
-// by the model. lang is the language of the copy.
-func (s Store) Audience(ctx context.Context, rule segment.Rule, lang string) (Audience, error) {
+// Audience counts who the rule reaches. The consent and language split is
+// computed here, not by the model.
+func (s Store) Audience(ctx context.Context, rule segment.Rule, plan Plan) (Audience, error) {
+	a := Audience{Groups: plan.emptyGroups()}
 	where, args, err := rule.Compile()
 	if err != nil {
-		return Audience{}, err
+		return a, err
 	}
-	var a Audience
 	n := len(args)
-	err = s.DB.QueryRow(ctx, fmt.Sprintf(`
-		SELECT count(*), count(*) FILTER (WHERE sms_consent), count(*) FILTER (WHERE email_consent),
+	args = append(slices.Clone(args), plan.fixed())
+	users := fmt.Sprintf(`SELECT u.*, %s AS lang FROM users u WHERE %s`, plan.languageSQL(n+1), where)
+	rows, err := s.DB.Query(ctx, fmt.Sprintf(`
+		SELECT lang, count(*), count(*) FILTER (WHERE sms_consent), count(*) FILTER (WHERE email_consent),
 		       count(*) FILTER (WHERE NOT sms_consent AND NOT email_consent),
-		       COALESCE((array_agg(name ORDER BY char_length(name) DESC))[1], ''),
-		       COALESCE((array_agg(last_name ORDER BY char_length(last_name) DESC))[1], ''),
-		       COALESCE((array_agg(city ORDER BY char_length(city) DESC))[1], '')
-		FROM (SELECT u.*, COALESCE(NULLIF(trim(u.first_name), ''), $%d) AS name FROM users u WHERE %s) t`, n+1, where),
-		append(slices.Clone(args), i18n.NameFallback(lang))...).
-		Scan(&a.Matched, &a.SMS, &a.Email, &a.None, &a.Longest.FirstName, &a.Longest.LastName, &a.Longest.City)
+		       (array_agg(name ORDER BY char_length(name) DESC))[1],
+		       (array_agg(last_name ORDER BY char_length(last_name) DESC))[1],
+		       (array_agg(city ORDER BY char_length(city) DESC))[1]
+		FROM (SELECT *, COALESCE(NULLIF(trim(first_name), ''), CASE lang WHEN 'tr' THEN $%d ELSE $%d END) AS name FROM (%s) t) t
+		GROUP BY lang`, n+2, n+3, users),
+		append(slices.Clone(args), i18n.NameFallback(i18n.TR), i18n.NameFallback(i18n.EN))...)
 	if err != nil {
 		return a, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT u.first_name, u.last_name, u.city FROM users u
-		WHERE (u.sms_consent OR u.email_consent) AND `+where+` ORDER BY u.id LIMIT 5`, args...)
+	var g Group
+	var matched, none int
+	if _, err = pgx.ForEachRow(rows, []any{&g.Language, &matched, &g.SMS, &g.Email, &none, &g.Longest.FirstName, &g.Longest.LastName, &g.Longest.City}, func() error {
+		a.Matched, a.SMS, a.Email, a.None = a.Matched+matched, a.SMS+g.SMS, a.Email+g.Email, a.None+none
+		*find(a.Groups, g.Key) = g
+		return nil
+	}); err != nil {
+		return a, err
+	}
+	rows, err = s.DB.Query(ctx, `
+		SELECT lang, first_name, last_name, city FROM (
+			SELECT *, row_number() OVER (PARTITION BY lang ORDER BY id) AS place FROM (`+users+`) t WHERE sms_consent OR email_consent) t
+		WHERE place <= 5 ORDER BY id`, args...)
 	if err != nil {
 		return a, err
 	}
-	a.Sample, err = pgx.CollectRows(rows, pgx.RowToStructByPos[content.Vars])
+	var v content.Vars
+	_, err = pgx.ForEachRow(rows, []any{&g.Language, &v.FirstName, &v.LastName, &v.City}, func() error {
+		to := find(a.Groups, g.Key)
+		to.Sample = append(to.Sample, v)
+		return nil
+	})
 	return a, err
 }
 
@@ -241,31 +364,34 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 		default:
 			return ErrState
 		}
-		recipients, longest, err := loadRecipients(ctx, tx, c)
+		recipients, groups, err := loadRecipients(ctx, tx, c)
 		if err != nil {
 			return err
 		}
 		if len(recipients) == 0 {
 			return ErrNobody
 		}
-		if issues := c.Issues(longest); content.Blocking(issues) {
+		if issues := c.Issues(groups); content.Blocking(issues) {
 			return InvalidError{issues}
 		}
 		var rows [][]any
 		clear(queued)
 		for _, r := range recipients {
+			text := content.Find(c.Texts, r.key)
+			render := func(s string) string { return content.Render(s, r.vars, r.key.Language) }
+			add := func(channel, to, subject, body string) {
+				queued[channel]++
+				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, channel, to, r.key.Language, render(subject), render(body)})
+			}
 			if r.sms {
-				queued[content.SMS]++
-				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, content.SMS, r.phone, "", content.Render(c.Content.SMSBody, r.vars, c.Language())})
+				add(content.SMS, r.phone, "", text.SMSBody)
 			}
 			if r.email {
-				queued[content.Email]++
-				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, content.Email, r.address,
-					content.Render(c.Content.EmailSubject, r.vars, c.Language()), content.Render(c.Content.EmailBody, r.vars, c.Language())})
+				add(content.Email, r.address, text.EmailSubject, text.EmailBody)
 			}
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"messages"},
-			[]string{"id", "campaign_id", "user_id", "channel", "recipient", "subject", "body"}, pgx.CopyFromRows(rows)); err != nil {
+			[]string{"id", "campaign_id", "user_id", "channel", "recipient", "language", "subject", "body"}, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = now(), updated_at = now() WHERE id = $1`, id)
@@ -284,40 +410,56 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 
 type recipient struct {
 	id             int64
+	key            content.Key // the text this person gets
 	vars           content.Vars
 	phone, address string
 	sms, email     bool // consents to the channel and the campaign uses it
 }
 
-func loadRecipients(ctx context.Context, tx pgx.Tx, c Campaign) ([]recipient, content.Vars, error) {
-	var longest content.Vars
+// loadRecipients returns everyone the campaign goes to, and the same people
+// summed up per text.
+func loadRecipients(ctx context.Context, tx pgx.Tx, c Campaign) ([]recipient, []Group, error) {
 	if c.Analysis == nil {
-		return nil, longest, ErrState
+		return nil, nil, ErrState
 	}
 	where, args, err := c.Analysis.Rule.Compile()
 	if err != nil {
-		return nil, longest, err
+		return nil, nil, err
 	}
+	plan := c.Plan()
 	n := len(args)
 	rows, err := tx.Query(ctx, fmt.Sprintf(`
-		SELECT u.id, u.first_name, u.last_name, u.city, u.phone, u.email, u.sms_consent AND $%d, u.email_consent AND $%d
-		FROM users u WHERE ((u.sms_consent AND $%d) OR (u.email_consent AND $%d)) AND %s ORDER BY u.id`, n+1, n+2, n+1, n+2, where),
-		append(args, slices.Contains(c.Channels, content.SMS), slices.Contains(c.Channels, content.Email))...)
+		SELECT u.id, %s, u.first_name, u.last_name, u.city, u.phone, u.email, u.sms_consent AND $%d, u.email_consent AND $%d
+		FROM users u WHERE ((u.sms_consent AND $%d) OR (u.email_consent AND $%d)) AND %s ORDER BY u.id`, plan.languageSQL(n+3), n+1, n+2, n+1, n+2, where),
+		append(args, slices.Contains(c.Channels, content.SMS), slices.Contains(c.Channels, content.Email), plan.fixed())...)
 	if err != nil {
-		return nil, longest, err
+		return nil, nil, err
 	}
 	longer := func(cur *string, v string) {
 		if len([]rune(v)) > len([]rune(*cur)) {
 			*cur = v
 		}
 	}
+	groups := make([]Group, 0, 2)
+	for _, k := range plan.Keys() {
+		groups = append(groups, Group{Key: k})
+	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (recipient, error) {
 		var r recipient
-		err := row.Scan(&r.id, &r.vars.FirstName, &r.vars.LastName, &r.vars.City, &r.phone, &r.address, &r.sms, &r.email)
-		longer(&longest.FirstName, content.Render("{{first_name}}", r.vars, c.Language()))
-		longer(&longest.LastName, r.vars.LastName)
-		longer(&longest.City, r.vars.City)
-		return r, err
+		if err := row.Scan(&r.id, &r.key.Language, &r.vars.FirstName, &r.vars.LastName, &r.vars.City, &r.phone, &r.address, &r.sms, &r.email); err != nil {
+			return r, err
+		}
+		g := find(groups, r.key)
+		if r.sms {
+			g.SMS++
+		}
+		if r.email {
+			g.Email++
+		}
+		longer(&g.Longest.FirstName, content.Render("{{first_name}}", r.vars, r.key.Language))
+		longer(&g.Longest.LastName, r.vars.LastName)
+		longer(&g.Longest.City, r.vars.City)
+		return r, nil
 	})
-	return list, longest, err
+	return list, groups, err
 }

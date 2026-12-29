@@ -169,6 +169,19 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 			log.Warn("lost the message to another worker, not sending")
 			return
 		case paused:
+			// Begin did not renew the lease, and several pauses in a row can outlast it.
+			owned, err := w.queue.Renew(ctx, m)
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Error("renew the lease; the message goes back to the queue", "err", err)
+				}
+				giveBack(time.Second)
+				return
+			}
+			if !owned {
+				log.Warn("lost the message to another worker, not sending")
+				return
+			}
 			log.Debug("channel was paused meanwhile, waiting for a new slot")
 			continue
 		case noConsent:

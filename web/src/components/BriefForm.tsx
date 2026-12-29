@@ -8,10 +8,11 @@ const MIN = 10
 const MAX = 1000
 const modes: LanguageMode[] = ['single', 'recipient']
 
-export function BriefForm({ initial = '', label, submit, examples = [], initialMode = 'single' }: { initial?: string; initialMode?: LanguageMode; label: string; submit: string; examples?: string[] }) {
+export function BriefForm({ initial = '', label, submit, examples = [], initialMode = 'single', initialTest = false }: { initialTest?: boolean; initial?: string; initialMode?: LanguageMode; label: string; submit: string; examples?: string[] }) {
   const t = useT()
   const [brief, setBrief] = useState(initial)
   const [mode, setMode] = useState(initialMode)
+  const [test, setTest] = useState(initialTest)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
@@ -30,7 +31,7 @@ export function BriefForm({ initial = '', label, submit, examples = [], initialM
     setBusy(true)
     setError('')
     try {
-      await start({ brief, language_mode: mode }, (id) => navigate(`/campaigns/${id}`))
+      await start({ brief, language_mode: mode, ab_test: test }, (id) => navigate(`/campaigns/${id}`))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -55,6 +56,7 @@ export function BriefForm({ initial = '', label, submit, examples = [], initialM
               <label key={m}><input type="radio" name="language-mode" checked={mode === m} onChange={() => setMode(m)} />{t.languageModes[m]}</label>
             ))}
           </fieldset>
+          <label><input type="checkbox" checked={test} disabled={busy} onChange={(e) => setTest(e.target.checked)} />{t.abTest}</label>
         </div>
         <div className="brief-foot">
           <p id="brief-help" className={error ? 'error' : undefined} role={error ? 'alert' : undefined}>

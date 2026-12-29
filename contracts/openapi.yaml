@@ -117,6 +117,10 @@ components:
     SortOrder: { type: string, enum: [asc, desc], default: desc }
     MessageStatus: { type: string, enum: [queued, sending, sent, failed, skipped, unknown] }
     CopyLanguage: { type: string, enum: [en, tr] }
+    Variant:
+      type: string
+      enum: [a, b]
+      description: The side of an A/B test. Missing when there is no test.
     LanguageMode:
       type: string
       enum: [single, recipient]
@@ -140,10 +144,11 @@ components:
 
     Text:
       type: object
-      description: The copy in one language.
+      description: The copy in one language and, in an A/B test, of one variant.
       required: [language, content]
       properties:
         language: { $ref: "#/components/schemas/CopyLanguage" }
+        variant: { $ref: "#/components/schemas/Variant" }
         content: { $ref: "#/components/schemas/Content" }
 
     Vars:
@@ -172,6 +177,7 @@ components:
       required: [language, sms, email, longest, sample]
       properties:
         language: { $ref: "#/components/schemas/CopyLanguage" }
+        variant: { $ref: "#/components/schemas/Variant" }
         sms: { type: integer }
         email: { type: integer }
         longest: { $ref: "#/components/schemas/Vars" }
@@ -191,6 +197,7 @@ components:
       required: [language, field, message, blocking]
       properties:
         language: { $ref: "#/components/schemas/CopyLanguage" }
+        variant: { $ref: "#/components/schemas/Variant" }
         field: { $ref: "#/components/schemas/ContentField" }
         message: { type: string }
         blocking: { type: boolean, description: Approval is refused while it exists }
@@ -202,7 +209,7 @@ components:
 
     Campaign:
       type: object
-      required: [id, brief, status, llm, message, analysis, channels, language_mode, texts, version, created_at, approved_at, scheduled_at, start_problem, completed_at, rule_text, audience, issues]
+      required: [id, brief, status, llm, message, analysis, channels, language_mode, ab_test, texts, version, created_at, approved_at, scheduled_at, start_problem, completed_at, rule_text, audience, issues]
       properties:
         id: { type: string, format: uuid }
         brief: { type: string }
@@ -212,6 +219,7 @@ components:
         analysis: { nullable: true, allOf: [{ $ref: "#/components/schemas/Analysis" }] }
         channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
         language_mode: { $ref: "#/components/schemas/LanguageMode" }
+        ab_test: { type: boolean }
         texts: { type: array, items: { $ref: "#/components/schemas/Text" }, description: Empty until the copy is written }
         version: { type: integer }
         created_at: { type: string, format: date-time }
@@ -248,13 +256,14 @@ components:
 
     Progress:
       type: object
-      required: [status, counts, rate, problems]
+      required: [status, counts, variants, rate, problems]
       properties:
         status: { $ref: "#/components/schemas/CampaignStatus" }
         counts:
           type: object
           description: Channel, then MessageStatus or "retrying" (queued again after an attempt), then messages.
           additionalProperties: { type: object, additionalProperties: { type: integer } }
+        variants: { type: array, items: { $ref: "#/components/schemas/VariantProgress" }, description: Empty without an A/B test }
         rate:
           type: array
           description: Requests per second over the last minute of activity, oldest first.
@@ -263,6 +272,17 @@ components:
           type: object
           description: "Provider answers other than success: throttled, error, no_answer, rejected."
           additionalProperties: { type: integer }
+
+    VariantProgress:
+      type: object
+      required: [variant, people, counts]
+      properties:
+        variant: { $ref: "#/components/schemas/Variant" }
+        people: { type: integer, description: Everyone who was given this variant on any channel }
+        counts:
+          type: object
+          description: As in Progress.
+          additionalProperties: { type: object, additionalProperties: { type: integer } }
 
     RatePoint:
       type: object
@@ -280,6 +300,7 @@ components:
         user_id: { type: integer, format: int64 }
         name: { type: string }
         language: { $ref: "#/components/schemas/CopyLanguage" }
+        variant: { $ref: "#/components/schemas/Variant" }
         channel: { $ref: "#/components/schemas/Channel" }
         recipient: { type: string }
         status: { $ref: "#/components/schemas/MessageStatus" }
@@ -294,13 +315,14 @@ components:
       properties:
         brief: { type: string }
         language_mode: { $ref: "#/components/schemas/LanguageMode" } # optional; single when missing
+        ab_test: { type: boolean, x-go-type-skip-optional-pointer: true, description: Write two variants and give each to half of the audience }
     EditRequest:
       type: object
       required: [version, channels, texts]
       properties:
         version: { type: integer, description: The version the editor was looking at }
         channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
-        texts: { type: array, items: { $ref: "#/components/schemas/Text" }, description: The same languages the campaign has }
+        texts: { type: array, items: { $ref: "#/components/schemas/Text" }, description: The same languages and variants the campaign has }
     ApproveRequest:
       type: object
       required: [version, sms, email]
@@ -352,6 +374,7 @@ components:
       required: [language, field, text]
       properties:
         language: { $ref: "#/components/schemas/CopyLanguage" }
+        variant: { $ref: "#/components/schemas/Variant" }
         field: { $ref: "#/components/schemas/ContentField" }
         text: { type: string }
 

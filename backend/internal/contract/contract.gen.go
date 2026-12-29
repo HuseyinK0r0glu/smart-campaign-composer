@@ -213,6 +213,24 @@ func (e StartProblem) Valid() bool {
 	}
 }
 
+// Defines values for Variant.
+const (
+	VariantA Variant = "a"
+	VariantB Variant = "b"
+)
+
+// Valid indicates whether the value is a known member of the Variant enum.
+func (e Variant) Valid() bool {
+	switch e {
+	case VariantA:
+		return true
+	case VariantB:
+		return true
+	default:
+		return false
+	}
+}
+
 // Analysis How the AI read the brief. The rule itself is shown as rule_text.
 type Analysis struct {
 	Channels []Channel    `json:"channels"`
@@ -275,10 +293,14 @@ type AudienceGroup struct {
 	Longest Vars   `json:"longest"`
 	Sample  []Vars `json:"sample"`
 	Sms     int    `json:"sms"`
+
+	// Variant The side of an A/B test. Missing when there is no test.
+	Variant *Variant `json:"variant,omitempty"`
 }
 
 // Campaign defines model for Campaign.
 type Campaign struct {
+	AbTest     bool       `json:"ab_test"`
 	Analysis   *Analysis  `json:"analysis"`
 	ApprovedAt *time.Time `json:"approved_at"`
 
@@ -375,7 +397,9 @@ type CopyLanguage string
 
 // CreateRequest defines model for CreateRequest.
 type CreateRequest struct {
-	Brief string `json:"brief"`
+	// AbTest Write two variants and give each to half of the audience
+	AbTest bool   `json:"ab_test,omitempty"`
+	Brief  string `json:"brief"`
 
 	// LanguageMode single: one language for everyone. recipient: each recipient's preferred language.
 	LanguageMode *LanguageMode `json:"language_mode,omitempty"`
@@ -391,13 +415,16 @@ type DeltaEvent struct {
 	Field    ContentField `json:"field"`
 	Language CopyLanguage `json:"language"`
 	Text     string       `json:"text"`
+
+	// Variant The side of an A/B test. Missing when there is no test.
+	Variant *Variant `json:"variant,omitempty"`
 }
 
 // EditRequest defines model for EditRequest.
 type EditRequest struct {
 	Channels []Channel `json:"channels"`
 
-	// Texts The same languages the campaign has
+	// Texts The same languages and variants the campaign has
 	Texts []Text `json:"texts"`
 
 	// Version The version the editor was looking at
@@ -421,6 +448,9 @@ type Issue struct {
 	Field    ContentField `json:"field"`
 	Language CopyLanguage `json:"language"`
 	Message  string       `json:"message"`
+
+	// Variant The side of an A/B test. Missing when there is no test.
+	Variant *Variant `json:"variant,omitempty"`
 }
 
 // LanguageMode single: one language for everyone. recipient: each recipient's preferred language.
@@ -441,6 +471,9 @@ type Message struct {
 	Status    MessageStatus      `json:"status"`
 	UpdatedAt time.Time          `json:"updated_at"`
 	UserId    int64              `json:"user_id"`
+
+	// Variant The side of an A/B test. Missing when there is no test.
+	Variant *Variant `json:"variant,omitempty"`
 }
 
 // MessageStatus defines model for MessageStatus.
@@ -463,6 +496,9 @@ type Progress struct {
 	// Rate Requests per second over the last minute of activity, oldest first.
 	Rate   []RatePoint    `json:"rate"`
 	Status CampaignStatus `json:"status"`
+
+	// Variants Empty without an A/B test
+	Variants []VariantProgress `json:"variants"`
 }
 
 // RatePoint defines model for RatePoint.
@@ -487,10 +523,28 @@ type SortOrder string
 // StartProblem Why a scheduled campaign did not start: nobody left to send to, or a text that breaks a rule for the audience of that moment.
 type StartProblem string
 
-// Text The copy in one language.
+// Text The copy in one language and, in an A/B test, of one variant.
 type Text struct {
 	Content  Content      `json:"content"`
 	Language CopyLanguage `json:"language"`
+
+	// Variant The side of an A/B test. Missing when there is no test.
+	Variant *Variant `json:"variant,omitempty"`
+}
+
+// Variant The side of an A/B test. Missing when there is no test.
+type Variant string
+
+// VariantProgress defines model for VariantProgress.
+type VariantProgress struct {
+	// Counts As in Progress.
+	Counts map[string]map[string]int `json:"counts"`
+
+	// People Everyone who was given this variant on any channel
+	People int `json:"people"`
+
+	// Variant The side of an A/B test. Missing when there is no test.
+	Variant Variant `json:"variant"`
 }
 
 // Vars Personalization values of one recipient.

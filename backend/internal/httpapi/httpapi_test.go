@@ -228,7 +228,7 @@ func TestTimeLimitStillStoresTheOutcome(t *testing.T) {
 	if d.Status != campaign.Draft || len(d.Texts) != 1 || d.Texts[0].Content.SmsBody != "A gift: evil.com" || len(d.Issues) != 1 || !d.Issues[0].Blocking {
 		t.Fatalf("the first draft must be stored with its issue: %+v", d)
 	}
-	if code := c.do("POST", "/api/campaigns/"+d.Id.String()+"/approve", map[string]int{"version": d.Version}, nil); code != 422 {
+	if code := c.do("POST", "/api/campaigns/"+d.Id.String()+"/approve", map[string]int{"version": d.Version, "sms": d.Audience.Sms, "email": 0}, nil); code != 422 {
 		t.Errorf("a blocking issue must stop approval: %d", code)
 	}
 

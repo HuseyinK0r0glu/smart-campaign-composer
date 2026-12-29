@@ -28,16 +28,18 @@ type sample struct {
 	brief, lang string
 	daysAgo     int
 	mode        contract.LanguageMode
+	ab          bool
 	approve     bool // the workers then really send it, to the mock provider
 }
 
 var samples = []sample{
-	{"Remind users in Istanbul who added a product to their cart in the last 30 days but did not make a purchase about our 30% discount. Keep it friendly but short.", i18n.EN, 0, contract.LanguageModeSingle, false},
-	{"Son 60 günde kozmetik kategorisinden alışveriş yapan kadınlara %15 indirim gönder.", i18n.TR, 2, contract.LanguageModeSingle, false},
-	{"Tell customers in Ankara that they get 25% off sports products this week.", i18n.EN, 1, contract.LanguageModeRecipient, false},
-	{"Prepare a nice campaign that will sell a lot.", i18n.EN, 5, contract.LanguageModeSingle, false}, // too vague: needs input
-	{"Send a thank you message to customers who made at least 2 purchases in the last 6 months.", i18n.EN, 12, contract.LanguageModeSingle, true},
-	{"Ankara ve İzmir'deki müşterilere sadece SMS ile hafta sonu kampanyamızı duyur.", i18n.TR, 40, contract.LanguageModeSingle, true},
+	{"Remind users in Istanbul who added a product to their cart in the last 30 days but did not make a purchase about our 30% discount. Keep it friendly but short.", i18n.EN, 0, contract.LanguageModeSingle, false, false},
+	{"Son 60 günde kozmetik kategorisinden alışveriş yapan kadınlara %15 indirim gönder.", i18n.TR, 2, contract.LanguageModeSingle, false, false},
+	{"Tell customers in Ankara that they get 25% off sports products this week.", i18n.EN, 1, contract.LanguageModeRecipient, false, false},
+	{"Prepare a nice campaign that will sell a lot.", i18n.EN, 5, contract.LanguageModeSingle, false, false}, // too vague: needs input
+	{"Send a thank you message to customers who made at least 2 purchases in the last 6 months.", i18n.EN, 12, contract.LanguageModeSingle, false, true},
+	{"60 gündür alışveriş yapmayan müşterilere %20 indirim gönder.", i18n.TR, 3, contract.LanguageModeRecipient, true, true},
+	{"Ankara ve İzmir'deki müşterilere sadece SMS ile hafta sonu kampanyamızı duyur.", i18n.TR, 40, contract.LanguageModeSingle, false, true},
 }
 
 func main() {
@@ -79,7 +81,7 @@ func add(ctx context.Context, pool *pgxpool.Pool, s sample) error {
 	if err != nil {
 		return err
 	}
-	id, err := store.Create(ctx, campaign.New{Brief: s.brief, LLM: ai.LLM.Name(), LanguageMode: s.mode})
+	id, err := store.Create(ctx, campaign.New{Brief: s.brief, LLM: ai.LLM.Name(), LanguageMode: s.mode, ABTest: s.ab})
 	if err != nil {
 		return err
 	}
@@ -89,7 +91,11 @@ func add(ctx context.Context, pool *pgxpool.Pool, s sample) error {
 	if !a.OK() {
 		return store.Finish(ctx, id, campaign.NeedsInput, a.Message, &a)
 	}
-	audience, err := store.Audience(ctx, a.Rule, campaign.Plan{Mode: s.mode, Language: a.Language})
+	plan := campaign.Plan{Mode: s.mode, Language: a.Language}
+	if s.ab {
+		plan.Test = id
+	}
+	audience, err := store.Audience(ctx, a.Rule, plan)
 	if err != nil {
 		return err
 	}

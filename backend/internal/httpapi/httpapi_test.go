@@ -200,6 +200,44 @@ func TestComposeFailuresAreStoredAndExplained(t *testing.T) {
 	}
 }
 
+// runsOut answers with its outputs and then not at all, until the time is up.
+type runsOut struct{ outputs []string }
+
+func (*runsOut) Name() string { return "runs out" }
+func (m *runsOut) Generate(ctx context.Context, _ llm.Request, _ func(string)) (string, error) {
+	if len(m.outputs) == 0 {
+		<-ctx.Done()
+		return "", &llm.APIError{Message: i18n.New("could not reach Claude, try again"), Cause: ctx.Err()}
+	}
+	out := m.outputs[0]
+	m.outputs = m.outputs[1:]
+	return out, nil
+}
+
+// When the time for the AI is up, there must still be time to store the outcome.
+func TestTimeLimitStillStoresTheOutcome(t *testing.T) {
+	old := composeBudget
+	t.Cleanup(func() { composeBudget = old })
+	composeBudget = time.Second
+	pool := dbtest.New(t)
+	dbtest.User(t, pool, "Ali", "Ankara", true, true)
+	const analysis = `{"decision":"ok","message":"","rule":{"any_of":[{"all_of":[{"type":"everyone"}]}]},"channels":["sms"],"language":"en","offer":"","tone":"","notes":[]}`
+
+	c := start(t, pool, &runsOut{[]string{analysis, `{"sms_body":"A gift: evil.com","email_subject":"","email_body":""}`}})
+	d, _ := c.compose("A gift for all users")
+	if d.Status != campaign.Draft || len(d.Texts) != 1 || d.Texts[0].Content.SmsBody != "A gift: evil.com" || len(d.Issues) != 1 || !d.Issues[0].Blocking {
+		t.Fatalf("the first draft must be stored with its issue: %+v", d)
+	}
+	if code := c.do("POST", "/api/campaigns/"+d.Id.String()+"/approve", map[string]int{"version": d.Version}, nil); code != 422 {
+		t.Errorf("a blocking issue must stop approval: %d", code)
+	}
+
+	d, _ = start(t, pool, &runsOut{[]string{analysis}}).compose("A gift for all users")
+	if d.Status != campaign.Failed || !strings.Contains(d.Message, "not reach Claude") {
+		t.Errorf("without a draft the campaign must fail with the reason: %s %q", d.Status, d.Message)
+	}
+}
+
 func TestBriefsThatNeedTheMarketer(t *testing.T) {
 	pool := dbtest.New(t)
 	dbtest.User(t, pool, "Ali", "Ankara", false, false)

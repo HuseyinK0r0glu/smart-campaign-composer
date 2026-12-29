@@ -133,58 +133,121 @@ func parseAnalysis(out string) (Analysis, error) {
 
 // Sink receives content while it is being written.
 type Sink struct {
-	Delta func(field, text string)
+	Delta func(key content.Key, field, text string)
 	Reset func() // the draft is being rewritten; discard what was shown
 }
 
-// Write generates the message texts. If the text still has issues after one
-// repair it is returned with them: the marketer can fix copy by hand, and
+// Write generates one text per target, all in one answer so that they say the
+// same thing. If they still have issues after one
+// repair they are returned with them: the marketer can fix copy by hand, and
 // approval stays blocked until the blocking ones are gone.
-func (c Composer) Write(ctx context.Context, brief string, a Analysis, longest content.Vars, sink Sink) (content.Draft, []content.Issue, error) {
-	user := contentUser(brief, a)
-	req := llm.Request{Task: llm.TaskContent, System: contentSystem, User: user, Schema: contentSchema()}
-	var draft content.Draft
+func (c Composer) Write(ctx context.Context, brief string, a Analysis, targets []content.Target, sink Sink) ([]content.Text, []content.Issue, error) {
+	fields := outputFields(targets)
+	user := contentUser(brief, a, targets)
+	req := llm.Request{Task: llm.TaskContent, System: contentSystem(targets), User: user, Schema: contentSchema(fields)}
+	for _, t := range targets {
+		req.Texts = append(req.Texts, t.Key)
+	}
+	var texts []content.Text
 	var issues []content.Issue
-	have := false
 	for i := range attempts {
 		if i > 0 {
 			sink.Reset()
 		}
-		fs := &fieldStream{emit: sink.Delta}
+		fs := &fieldStream{emit: func(name, text string) {
+			if f, ok := fields[name]; ok {
+				sink.Delta(f.key, f.name, text)
+			}
+		}}
 		out, err := c.generate(ctx, req, fs.feed)
 		if errors.Is(err, llm.ErrIncomplete) {
 			continue
 		}
 		if err != nil {
-			return content.Draft{}, nil, err
+			return nil, nil, err
 		}
-		var d content.Draft
-		if err := decodeStrict(out, &d); err != nil {
+		got, err := parseTexts(out, fields, targets)
+		if err != nil {
 			slog.WarnContext(ctx, "message draft rejected by validation", "reason", err)
 			req.User = withRepair(user, out, []string{err.Error()})
 			continue
 		}
-		draft, have = d.Normalize(), true
-		issues = Check(brief, nil, draft, a.Channels, longest, a.Language)
+		texts = got
+		issues = Check(brief, nil, texts, targets)
 		if len(issues) == 0 {
-			return draft, issues, nil
+			return texts, issues, nil
 		}
 		problems := make([]string, len(issues))
 		for j, is := range issues {
-			problems[j] = is.Field + ": " + is.Message.Error()
+			problems[j] = outputName(is.Key, is.Field, targets) + ": " + is.Message.Error()
 		}
 		slog.WarnContext(ctx, "message draft breaks content rules", "problems", problems)
 		req.User = withRepair(user, out, problems)
 	}
-	if !have {
-		return content.Draft{}, nil, ErrInvalidOutput
+	if texts == nil {
+		return nil, nil, ErrInvalidOutput
 	}
-	return draft, issues, nil
+	return texts, issues, nil
 }
 
-// Check runs every content rule: channel limits and faithfulness to the brief.
-func Check(brief string, addedLinks []string, d content.Draft, channels []string, longest content.Vars, lang string) []content.Issue {
-	return append(content.Validate(d, channels, longest, lang), content.Grounding(brief, addedLinks, d, channels)...)
+// Check runs every content rule on every text that somebody will get: channel
+// limits and faithfulness to the brief.
+func Check(brief string, addedLinks []string, texts []content.Text, targets []content.Target) []content.Issue {
+	issues := []content.Issue{}
+	for _, t := range targets {
+		d := content.Find(texts, t.Key).Draft
+		for _, is := range append(content.Validate(d, t.Channels, t.Longest, t.Language), content.Grounding(brief, addedLinks, d, t.Channels)...) {
+			is.Key = t.Key
+			issues = append(issues, is)
+		}
+	}
+	return issues
+}
+
+// The model writes all texts into one flat object, which can be streamed field
+// by field. With a single text the fields have their plain names; with several,
+// each name starts with the text it belongs to, as in tr_sms_body.
+type outputField struct {
+	key  content.Key
+	name string
+}
+
+var draftFields = []string{"sms_body", "email_subject", "email_body"}
+
+func outputName(k content.Key, field string, targets []content.Target) string {
+	if len(targets) == 1 {
+		return field
+	}
+	return k.Prefix() + field
+}
+
+func outputFields(targets []content.Target) map[string]outputField {
+	fields := map[string]outputField{}
+	for _, t := range targets {
+		for _, f := range draftFields {
+			fields[outputName(t.Key, f, targets)] = outputField{t.Key, f}
+		}
+	}
+	return fields
+}
+
+func parseTexts(out string, fields map[string]outputField, targets []content.Target) ([]content.Text, error) {
+	var values map[string]string
+	if err := decodeStrict(out, &values); err != nil {
+		return nil, err
+	}
+	for name := range values {
+		if _, ok := fields[name]; !ok {
+			return nil, fmt.Errorf("unknown field %q", name)
+		}
+	}
+	texts := make([]content.Text, len(targets))
+	for i, t := range targets {
+		value := func(f string) string { return values[outputName(t.Key, f, targets)] }
+		d := content.Draft{SMSBody: value("sms_body"), EmailSubject: value("email_subject"), EmailBody: value("email_body")}
+		texts[i] = content.Text{Key: t.Key, Draft: d.Normalize()}
+	}
+	return texts, nil
 }
 
 func decodeStrict(s string, v any) error {

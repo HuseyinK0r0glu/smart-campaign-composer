@@ -35,14 +35,18 @@ func seen(s Store, id uuid.UUID) Reach {
 	return r
 }
 
+func english(d content.Draft) []content.Text {
+	return []content.Text{{Key: content.Key{Language: "en"}, Draft: d}}
+}
+
 func draft(t *testing.T, pool *pgxpool.Pool, conds string, d content.Draft, channels ...string) (Store, uuid.UUID) {
 	t.Helper()
 	s := Store{pool}
-	id, err := s.Create(ctx, "test brief", "mock")
+	id, err := s.Create(ctx, New{Brief: "test brief", LLM: "mock"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveDraft(ctx, id, composer.Analysis{Decision: "ok", Rule: rule(t, conds), Channels: channels}, d); err != nil {
+	if err := s.SaveDraft(ctx, id, composer.Analysis{Decision: "ok", Rule: rule(t, conds), Channels: channels}, english(d)); err != nil {
 		t.Fatal(err)
 	}
 	return s, id
@@ -97,7 +101,7 @@ func TestAudienceSemantics(t *testing.T) {
 		"new members":           {`{"type":"signup","min_days_ago":null,"max_days_ago":7}`, 3},
 		"old members":           {`{"type":"signup","min_days_ago":7,"max_days_ago":null}`, 0},
 	} {
-		a, err := Store{pool}.Audience(ctx, rule(t, c.conds), "en")
+		a, err := Store{pool}.Audience(ctx, rule(t, c.conds), Plan{Language: "en"})
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		} else if a.Matched != c.want {
@@ -105,15 +109,15 @@ func TestAudienceSemantics(t *testing.T) {
 		}
 	}
 
-	a, _ := Store{pool}.Audience(ctx, rule(t, `{"type":"everyone"}`), "tr")
+	a, _ := Store{pool}.Audience(ctx, rule(t, `{"type":"everyone"}`), Plan{Language: "tr"})
 	if a.SMS != 2 || a.Email != 1 || a.None != 1 {
 		t.Errorf("consent split wrong: %+v", a)
 	}
-	if a.Longest.FirstName != "değerli müşterimiz" {
-		t.Errorf("a missing name must count with its fallback: %+v", a.Longest)
+	if a.Groups[0].Longest.FirstName != "değerli müşterimiz" {
+		t.Errorf("a missing name must count with its fallback: %+v", a.Groups[0].Longest)
 	}
-	if len(a.Sample) != 2 {
-		t.Errorf("the sample must only hold reachable users: %+v", a.Sample)
+	if len(a.Groups[0].Sample) != 2 {
+		t.Errorf("the sample must only hold reachable users: %+v", a.Groups[0].Sample)
 	}
 }
 
@@ -162,20 +166,20 @@ func TestApproveRefuses(t *testing.T) {
 	dbtest.User(t, pool, "Abdurrahman", "Izmir", true, false)
 
 	s, id := draft(t, pool, `{"type":"everyone"}`, valid, "sms")
-	c, err := s.Edit(ctx, id, 1, []string{"sms"}, valid)
+	c, err := s.Edit(ctx, id, 1, []string{"sms"}, english(valid))
 	if err != nil || c.Version != 2 {
 		t.Fatal(c.Version, err)
 	}
 	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.Is(err, ErrVersion) {
 		t.Errorf("a stale version must not be approved: %v", err)
 	}
-	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, valid); !errors.Is(err, ErrVersion) {
+	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, english(valid)); !errors.Is(err, ErrVersion) {
 		t.Errorf("a stale edit must be refused: %v", err)
 	}
 	if err := s.Approve(ctx, id, 2, seen(s, id)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, valid); !errors.Is(err, ErrState) {
+	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, english(valid)); !errors.Is(err, ErrState) {
 		t.Errorf("content is frozen after approval: %v", err)
 	}
 
@@ -190,20 +194,20 @@ func TestApproveRefuses(t *testing.T) {
 	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.As(err, &invalid) {
 		t.Errorf("a link the AI invented must be refused: %v", err)
 	}
-	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, content.Draft{SMSBody: "Edited, for your gift: evil.com"}); err != nil {
+	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, english(content.Draft{SMSBody: "Edited, for your gift: evil.com"})); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(ctx, id, 2, seen(s, id)); !errors.As(err, &invalid) {
 		t.Errorf("editing around an invented link must not clear it: %v", err)
 	}
-	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, content.Draft{SMSBody: "Details at store.com"}); err != nil {
+	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, english(content.Draft{SMSBody: "Details at store.com"})); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(ctx, id, 3, seen(s, id)); err != nil {
 		t.Errorf("a link the marketer typed is allowed: %v", err)
 	}
 	s, id = draft(t, pool, `{"type":"everyone"}`, content.Draft{SMSBody: "Go to https://evil.com"}, "sms")
-	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, content.Draft{SMSBody: "Go to https://evil.com."}); err != nil {
+	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, english(content.Draft{SMSBody: "Go to https://evil.com."})); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(ctx, id, 2, seen(s, id)); !errors.As(err, &invalid) {
@@ -213,7 +217,7 @@ func TestApproveRefuses(t *testing.T) {
 	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.Is(err, ErrNobody) {
 		t.Errorf("nobody consents to e-mail: %v", err)
 	}
-	id, _ = s.Create(ctx, "x", "mock")
+	id, _ = s.Create(ctx, New{Brief: "x", LLM: "mock"})
 	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.Is(err, ErrState) {
 		t.Errorf("a composing campaign cannot be approved: %v", err)
 	}
@@ -247,7 +251,7 @@ func TestWithdrawnConsentDropsQueuedMessages(t *testing.T) {
 func TestAbandonedComposeIsReported(t *testing.T) {
 	pool := dbtest.New(t)
 	s := Store{pool}
-	id, _ := s.Create(ctx, "x", "mock")
+	id, _ := s.Create(ctx, New{Brief: "x", LLM: "mock"})
 	if _, err := pool.Exec(ctx, `UPDATE campaigns SET updated_at = now() - interval '6 minutes'`); err != nil {
 		t.Fatal(err)
 	}

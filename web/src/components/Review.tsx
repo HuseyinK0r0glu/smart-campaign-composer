@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError, type Campaign, type Channel, type Content, type Field, type Vars } from '../api'
+import { api, ApiError, type Campaign, type Channel, type Field, type Text, type Vars } from '../api'
 import { channelName, LIMITS, longestLength, nameFallback, num, smsParts, render, VARIABLES } from '../text'
 import { EmailPreview, SmsPreview } from './Preview'
 import { ChannelIcon } from './Status'
@@ -7,20 +7,25 @@ import { useT } from '../i18n'
 
 const SAVE_DELAY = 700
 const ALL: Channel[] = ['sms', 'email']
-type Edit = { channels: Channel[]; content: Content }
+type Edit = { channels: Channel[]; texts: Text[] }
 
 export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (c: Campaign) => void }) {
   const t = useT()
-  const [edit, setEdit] = useState<Edit>({ channels: campaign.channels, content: campaign.content })
+  const [edit, setEdit] = useState<Edit>({ channels: campaign.channels, texts: campaign.texts })
   const [dirty, setDirty] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<{ text: string; stale?: boolean }>()
   const [person, setPerson] = useState(0)
 
-  const copy = campaign.analysis?.language ?? 'en'
+  // One text is shown at a time, with the people who get it.
+  const [shown, setShown] = useState(0)
+  const text = edit.texts[shown]!
+  const copy = text.language
   const audience = campaign.audience!
-  const people: Vars[] = audience.sample?.length ? audience.sample : [audience.longest]
+  const groupOf = (x: Text) => audience.groups.find((g) => g.language === x.language)!
+  const group = groupOf(text)
+  const people: Vars[] = group.sample.length ? group.sample : [group.longest]
   const vars = people[person] ?? people[0]!
 
   // Saves run one at a time: each needs the version the previous one returned.
@@ -38,7 +43,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
       const sent = cur.edit
       if (sent === cur.saved) return true
       try {
-        const next = await api.edit(campaign.id, cur.version, sent.channels, sent.content)
+        const next = await api.edit(campaign.id, cur.version, sent.channels, sent.texts)
         cur.version = next.version
         cur.saved = sent
         if (alive.current) {
@@ -67,7 +72,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
     return () => clearTimeout(t)
   }, [edit, dirty, save])
 
-  const setField = (f: Field, v: string) => change({ ...edit, content: { ...edit.content, [f]: v } })
+  const setField = (f: Field, v: string) => change({ ...edit, texts: edit.texts.map((x) => (x === text ? { ...x, content: { ...x.content, [f]: v } } : x)) })
   const toggle = (ch: Channel) =>
     change({ ...edit, channels: ALL.filter((c) => (c === ch ? !edit.channels.includes(c) : edit.channels.includes(c))) })
 
@@ -88,12 +93,13 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
     setConfirming(false)
   }
 
-  const parts = smsParts(render(edit.content.sms_body, audience.longest, copy))
+  const parts = smsParts(render(text.content.sms_body, group.longest, copy))
   const uses = (ch: Channel) => edit.channels.includes(ch)
   const reach: Record<Channel, number> = { sms: uses('sms') ? audience.sms : 0, email: uses('email') ? audience.email : 0 }
+  const toGroup: Record<Channel, number> = { sms: group.sms, email: group.email }
   const total = reach.sms + reach.email
   const blocked = !dirty && campaign.issues.some((i) => i.blocking)
-  const field = { edit, longest: audience.longest, campaign, onChange: setField, disabled: sending }
+  const field = { text, longest: group.longest, campaign, onChange: setField, disabled: sending }
 
   return (
     <>
@@ -107,12 +113,28 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
         </label>
       </div>
 
+      {edit.texts.length > 1 && (
+        <div className="versions" role="group" aria-label={t.versions}>
+          {edit.texts.map((x, i) => {
+            const g = groupOf(x)
+            const broken = campaign.issues.some((is) => is.blocking && is.language === x.language)
+            return (
+              <button key={x.language} type="button" aria-pressed={i === shown} onClick={() => { setShown(i); setPerson(0) }}>
+                <strong>{t.languages[x.language]}</strong>
+                <span>{g.sms + g.email === 0 ? t.nobodyGets : ALL.filter(uses).map((ch) => `${num(ch === 'sms' ? g.sms : g.email)} ${channelName(ch)}`).join(' · ')}</span>
+                {broken && <em>{t.hasProblem}</em>}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {ALL.map((ch) => (
         <section className="channel" key={ch} aria-label={channelName(ch)}>
           <label className="channel-toggle">
             <input type="checkbox" role="switch" checked={uses(ch)} disabled={sending || (uses(ch) && edit.channels.length === 1)} onChange={() => toggle(ch)} />
             <h3><ChannelIcon value={ch} />{channelName(ch)}</h3>
-            <span>{uses(ch) ? t.toPeople(num(reach[ch])) : t.notSent}</span>
+            <span>{uses(ch) ? t.toPeople(num(toGroup[ch])) : t.notSent}</span>
           </label>
           {uses(ch) && (
             <div className="editor">
@@ -129,7 +151,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
                 )}
               </div>
               <div className="preview" aria-label={t.previewOf(channelName(ch))}>
-                {ch === 'sms' ? <SmsPreview text={edit.content.sms_body} vars={vars} copy={copy} /> : <EmailPreview content={edit.content} vars={vars} copy={copy} />}
+                {ch === 'sms' ? <SmsPreview text={text.content.sms_body} vars={vars} copy={copy} /> : <EmailPreview content={text.content} vars={vars} copy={copy} />}
               </div>
             </div>
           )}
@@ -165,18 +187,18 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
 }
 
 type FieldProps = {
-  name: Field; label: string; rows: number; extra?: string; edit: Edit; longest: Vars; campaign: Campaign; disabled: boolean
+  name: Field; label: string; rows: number; extra?: string; text: Text; longest: Vars; campaign: Campaign; disabled: boolean
   onChange: (f: Field, v: string) => void
 }
 
-function TextField({ name, label, rows, extra, edit, longest, campaign, disabled, onChange }: FieldProps) {
+function TextField({ name, label, rows, extra, text, longest, campaign, disabled, onChange }: FieldProps) {
   const t = useT()
   const box = useRef<HTMLTextAreaElement>(null)
-  const copy = campaign.analysis?.language ?? 'en'
-  const value = edit.content[name]
+  const copy = text.language
+  const value = text.content[name]
   const length = longestLength(value, longest, copy)
   const over = length > LIMITS[name]
-  const issues = campaign.content[name] === value ? campaign.issues.filter((i) => i.field === name) : []
+  const issues = campaign.texts.find((x) => x.language === copy)?.content[name] === value ? campaign.issues.filter((i) => i.language === copy && i.field === name) : []
   const personalized = render(value, longest, copy) !== value
 
   function insert(variable: string) {

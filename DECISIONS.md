@@ -70,7 +70,7 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **The guarantee: requested at least once, delivered at most once.** Sending exactly once over a network is impossible. The message id is the idempotency key and is the same on every attempt. If the connection drops after the provider accepted but before it answered, the message is marked ambiguous and asked again with the same key. When attempts run out, the provider is queried for the status. If that also gets no answer, the result is "Unknown", not "Failed", because a wrong "failed" leads to a second, manual send. The query and the write of the result have separate time limits, so a provider that does not answer cannot keep the result from being stored. This guarantee depends on the provider supporting idempotency keys.
 
-**Timed ownership (lease).** A worker takes a message for 30 seconds with `SKIP LOCKED`. If it dies, another worker takes over. An old worker that wakes up late has lost ownership and can neither send nor change the status.
+**Timed ownership (lease).** A worker takes a message for 30 seconds with `SKIP LOCKED`. If it dies, another worker takes over. An old worker that wakes up late has lost ownership and can neither send nor change the status. A worker that waits through a pause renews its lease before it waits again, so a live worker does not lose its message.
 
 **90 slots per second, not 100.** Slots are handed out on the database clock and can be used at most 100 ms late. In any 1-second window at most 1.1 × 90 + 1 = 100 requests can leave. With 100 slots, a single delay would exceed the limit. The cost is about 10% of capacity.
 
@@ -96,9 +96,15 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **The interface language and the language of the copy are separate.** A marketer can read the app in English and send a campaign in Turkish. The switch decides labels, errors, the audience description and the AI's questions. The copy follows the brief, unless the brief asks for another language. The name fallback ("valued customer" / "değerli müşterimiz") and city spelling follow the copy, because recipients see them.
 
+**Each recipient's language is a mode of the campaign, chosen with the brief.** The default stays one language for everyone. In the other mode the users' `preferred_language` decides, and the AI writes both versions in one request, so that they make the same offer. Rejected: one request per language. It would be a little faster and repair only the broken version, but the two could promise different things. The cost of one request is that a repair writes both again. With one language, the model gets exactly the instructions it had before.
+
+**Only a version somebody gets can block approval.** Every version goes through the same checks, each with the longest name of its own recipients. A version with no recipients on a channel is not checked for it, because it is never sent. Approval counts the recipients again, so a version that was not needed on screen but is now is still checked.
+
+**Existing databases get the same languages as new ones.** Turkish is the default, since the users are in Türkiye, and every fifth fake user gets English, in the migration and in the seed. Only the invented `@example.com` users are touched: guessing the language of real people would be wrong.
+
 **English text is the key, Turkish is a catalogue.** Two languages do not justify a translation library. A test parses the source and fails if a backend text has no Turkish or takes different arguments; in the web, the type checker compares the two dictionaries.
 
-**The language travels in `Accept-Language`.** The backend keeps no language per user. Delivery errors are stored as codes and worded on display. The exception is text written by the AI, and the reason a campaign could not be prepared: those are stored in the language of that moment and do not change with the switch.
+**The language travels in `Accept-Language`.** The backend keeps no interface language per user. Delivery errors are stored as codes and worded on display. The exception is text written by the AI, and the reason a campaign could not be prepared: those are stored in the language of that moment and do not change with the switch.
 
 **One prompt in English for both languages.** Two translated prompts would drift apart. Expressions that differ are spelled out: "over 30" starts at 31, the Turkish "30 yaş üstü" at 30.
 

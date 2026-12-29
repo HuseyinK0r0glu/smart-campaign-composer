@@ -78,13 +78,15 @@ func draftJSON(sms string) string {
 	return string(b)
 }
 
-func write(s *scripted) (content.Draft, []content.Issue, map[string]string, int, error) {
+var english = []content.Target{{Key: content.Key{Language: "en"}, Channels: content.Channels, Longest: content.Vars{FirstName: "Muhammed"}}}
+
+func write(s *scripted) (content.Text, []content.Issue, map[string]string, int, error) {
 	shown, resets := map[string]string{}, 0
-	d, is, err := Composer{s}.Write(context.Background(), "30% off", Analysis{Channels: content.Channels, Language: "en"}, content.Vars{FirstName: "Muhammed"}, Sink{
-		Delta: func(f, t string) { shown[f] += t },
+	d, is, err := Composer{s}.Write(context.Background(), "30% off", Analysis{Channels: content.Channels, Language: "en"}, english, Sink{
+		Delta: func(_ content.Key, f, t string) { shown[f] += t },
 		Reset: func() { shown = map[string]string{}; resets++ },
 	})
-	return d, is, shown, resets, err
+	return content.Find(d, english[0].Key), is, shown, resets, err
 }
 
 func TestWriteStreamsExactlyWhatItReturns(t *testing.T) {
@@ -146,8 +148,52 @@ func TestMockLLMOnTheExampleBrief(t *testing.T) {
 	if got := strings.Join(a.Rule.Describe("en")[0], " | "); got != want {
 		t.Errorf("got %s", got)
 	}
-	d, is, err := c.Write(context.Background(), brief, a, content.Vars{FirstName: "Muhammed"}, Sink{func(string, string) {}, func() {}})
-	if err != nil || len(is) != 0 || !strings.Contains(d.SMSBody, "30%") {
+	d, is, err := c.Write(context.Background(), brief, a, english, Sink{func(content.Key, string, string) {}, func() {}})
+	if err != nil || len(is) != 0 || !strings.Contains(d[0].SMSBody, "30%") {
 		t.Fatal(d, is, err)
+	}
+}
+
+var both = []content.Target{
+	{Key: content.Key{Language: "en"}, Channels: content.Channels, Longest: content.Vars{FirstName: "Muhammed"}},
+	{Key: content.Key{Language: "tr"}, Channels: content.Channels, Longest: content.Vars{FirstName: "Muhammed"}},
+}
+
+func bothJSON(enSMS, trSMS string) string {
+	b, _ := json.Marshal(map[string]string{
+		"en_sms_body": enSMS, "en_email_subject": "Subject", "en_email_body": "Hello",
+		"tr_sms_body": trSMS, "tr_email_subject": "Konu", "tr_email_body": "Merhaba",
+	})
+	return string(b)
+}
+
+func TestWriteBothLanguages(t *testing.T) {
+	shown := map[string]string{}
+	sink := Sink{Delta: func(k content.Key, f, s string) { shown[k.Language+" "+f] += s }, Reset: func() { clear(shown) }}
+	s := &scripted{outputs: []string{bothJSON("Hi", strings.Repeat("ş", 161)), bothJSON("Hi", "Selam")}}
+	texts, is, err := Composer{s}.Write(context.Background(), "30% off", Analysis{Channels: content.Channels, Language: "en"}, both, sink)
+	if err != nil || len(is) != 0 {
+		t.Fatal(is, err)
+	}
+	if texts[0].SMSBody != "Hi" || texts[1].SMSBody != "Selam" || shown["en sms_body"] != "Hi" || shown["tr sms_body"] != "Selam" {
+		t.Fatalf("%+v, streamed %v", texts, shown)
+	}
+	if !strings.Contains(s.prompts[0], "- tr: in Turkish") || !strings.Contains(s.prompts[1], "tr_sms_body: Comes to 161") {
+		t.Errorf("the prompts must name the versions and the broken field:\n%s", s.prompts[1])
+	}
+}
+
+// Every version passes the same checks, and an answer without one is not accepted.
+func TestEveryVersionIsChecked(t *testing.T) {
+	for name, sms := range map[string]string{"too long": strings.Repeat("a", 161), "invented link": "Tıkla: evil.com", "missing": ""} {
+		out := bothJSON("Hi", sms)
+		_, is, err := Composer{&scripted{outputs: []string{out, out}}}.Write(context.Background(), "30% off", Analysis{Channels: content.Channels, Language: "en"}, both, Sink{func(content.Key, string, string) {}, func() {}})
+		if err != nil || !content.Blocking(is) || is[0].Language != "tr" {
+			t.Errorf("%s: %+v %v", name, is, err)
+		}
+	}
+	plain := draftJSON("Hi") // the fields of a single text
+	if _, _, err := (Composer{&scripted{outputs: []string{plain, plain}}}).Write(context.Background(), "30% off", Analysis{Channels: content.Channels}, both, Sink{func(content.Key, string, string) {}, func() {}}); !errors.Is(err, ErrInvalidOutput) {
+		t.Errorf("want ErrInvalidOutput, got %v", err)
 	}
 }

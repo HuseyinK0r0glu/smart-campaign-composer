@@ -106,6 +106,14 @@ func (q Queue) Begin(ctx context.Context, m Message) (attempt int64, v verdict, 
 	}
 }
 
+// Renew extends the lease of a message that is held back by a pause. It reports
+// false if another worker owns the message by now.
+func (q Queue) Renew(ctx context.Context, m Message) (bool, error) {
+	tag, err := q.DB.Exec(ctx, `UPDATE messages SET due_at = clock_timestamp() + $3::interval, updated_at = now()
+		WHERE id = $1 AND lease = $2 AND status = 'sending'`, m.ID, m.Lease, leaseTime)
+	return tag.RowsAffected() == 1, err
+}
+
 // Cancel removes a logged attempt that was never made.
 func (q Queue) Cancel(ctx context.Context, attempt int64) error {
 	_, err := q.DB.Exec(ctx, `DELETE FROM send_attempts WHERE id = $1`, attempt)

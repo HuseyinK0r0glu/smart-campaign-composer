@@ -32,6 +32,7 @@ type Message struct {
 	Throttles int
 	Ambiguous bool
 	TakenOver bool // its previous worker let the lease run out
+	Crashes   int  // requests whose worker stopped before it could log an outcome
 }
 
 // Queue is the messages table seen as a work queue. Every write by a worker
@@ -52,7 +53,8 @@ func (q Queue) Claim(ctx context.Context, channel string, n int) ([]Message, err
 		SET ambiguous = m.ambiguous OR m.status = 'sending', status = 'sending', lease = $3,
 		    due_at = clock_timestamp() + $4::interval, updated_at = now()
 		FROM due WHERE m.id = due.id
-		RETURNING m.id, m.campaign_id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous, due.status = 'sending'`,
+		RETURNING m.id, m.campaign_id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous, due.status = 'sending',
+		          (SELECT count(*) FROM send_attempts a WHERE a.message_id = m.id AND a.outcome = 'in_flight')`,
 		channel, n, uuid.New(), leaseTime)
 	if err != nil {
 		return nil, err

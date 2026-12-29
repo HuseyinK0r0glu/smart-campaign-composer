@@ -57,12 +57,23 @@ const singleLanguageRule = `- Write in the language of the brief, unless the bri
 
 const versionsRule = `- Write the copy once for each version listed after the brief, in the language of that version, even if the brief is in another language or asks for one. Every version makes the same offer, but reads as if it was first written in its own language. The output fields of a version start with its name, as in tr_sms_body. Follow the requested tone.`
 
+const variantsRule = `
+- The copy is for an A/B test: write it once for each version listed after the brief. Versions that start with a_ and b_ are the two sides of the test. Both make the same offer to the same people, but they differ in one clear idea, such as the opening or the reason to act, and not only in the order of the words. If there are several languages, side a uses the same idea in each of them, and so does side b. The output fields of a version start with its name, as in b_en_sms_body.`
+
 // contentSystem is the same text as ever when there is a single text to write.
 func contentSystem(targets []content.Target) string {
-	if len(targets) == 1 {
-		return contentSystemSingle
+	s := contentSystemSingle
+	if severalLanguages(targets) {
+		s = strings.Replace(s, singleLanguageRule, versionsRule, 1)
 	}
-	return strings.Replace(contentSystemSingle, singleLanguageRule, versionsRule, 1)
+	if targets[0].Variant != "" {
+		s += variantsRule
+	}
+	return s
+}
+
+func severalLanguages(targets []content.Target) bool {
+	return slices.ContainsFunc(targets, func(t content.Target) bool { return t.Language != targets[0].Language })
 }
 
 func object(props map[string]any) map[string]any {
@@ -119,7 +130,10 @@ func contentUser(brief string, a Analysis, targets []content.Target) string {
 	if len(targets) > 1 {
 		user += "\n\nVersions to write:"
 		for _, t := range targets {
-			user += "\n- " + strings.TrimSuffix(t.Prefix(), "_") + ": in " + languageName(t.Language)
+			user += "\n- " + strings.TrimSuffix(t.Prefix(), "_")
+			if severalLanguages(targets) { // otherwise the brief decides the language
+				user += ": in " + languageName(t.Language)
+			}
 		}
 	}
 	return user

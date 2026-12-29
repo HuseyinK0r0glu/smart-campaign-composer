@@ -106,6 +106,7 @@ func (InvalidError) Unwrap() error { return errInvalid }
 type New struct {
 	Brief, LLM   string
 	LanguageMode contract.LanguageMode // empty: single
+	ABTest       bool
 }
 
 type Campaign struct {
@@ -117,6 +118,7 @@ type Campaign struct {
 	Analysis     *composer.Analysis
 	Channels     []string
 	LanguageMode contract.LanguageMode
+	ABTest       bool
 	Texts        []content.Text
 	AddedLinks   []string
 	Version      int
@@ -135,34 +137,57 @@ func (c Campaign) Issues(groups []Group) []content.Issue {
 // Plan says how the audience is divided among the texts.
 type Plan struct {
 	Mode     contract.LanguageMode
-	Language string // of the brief; everyone's in single mode
+	Language string    // of the brief; everyone's in single mode
+	Test     uuid.UUID // the campaign, if it is an A/B test
 }
 
 func (c Campaign) Plan() Plan {
-	p := Plan{c.LanguageMode, i18n.EN}
+	p := Plan{Mode: c.LanguageMode, Language: i18n.EN}
+	if c.ABTest {
+		p.Test = c.ID
+	}
 	if c.Analysis != nil && c.Analysis.Language != "" {
 		p.Language = c.Analysis.Language
 	}
 	return p
 }
 
-// Keys lists the texts of the plan, the language of the brief first.
+// Keys lists the texts of the plan: side A before B, the language of the brief first.
 func (p Plan) Keys() []content.Key {
-	keys := []content.Key{{Language: p.Language}}
-	if p.Mode == contract.LanguageModeRecipient {
+	variants := []string{""}
+	if p.Test != uuid.Nil {
+		variants = content.Variants
+	}
+	var keys []content.Key
+	for _, v := range variants {
+		keys = append(keys, content.Key{Language: p.Language, Variant: v})
+		if p.Mode != contract.LanguageModeRecipient {
+			continue
+		}
 		for _, l := range i18n.Languages {
 			if l != p.Language {
-				keys = append(keys, content.Key{Language: l})
+				keys = append(keys, content.Key{Language: l, Variant: v})
 			}
 		}
 	}
 	return keys
 }
 
-// languageSQL is the language user u is written to in. n is the number of the
-// parameter that holds p.fixed().
-func (p Plan) languageSQL(n int) string {
-	return fmt.Sprintf(`COALESCE(NULLIF($%d::text, ''), u.preferred_language)`, n)
+// keySQL is the text user u gets, as the columns lang and variant. n is the number
+// of the first of the two parameters that keyArgs returns. The variant is a hash
+// of campaign and user: about half of the users get each, a person always gets
+// the same one, and another campaign divides them differently.
+func (p Plan) keySQL(n int) string {
+	return fmt.Sprintf(`COALESCE(NULLIF($%[1]d::text, ''), u.preferred_language) AS lang,
+		CASE WHEN $%[2]d::text = '' THEN '' WHEN get_byte(sha256(convert_to($%[2]d::text || ':' || u.id, 'UTF8')), 0) %% 2 = 0 THEN 'a' ELSE 'b' END AS variant`, n, n+1)
+}
+
+func (p Plan) keyArgs() []any {
+	test := ""
+	if p.Test != uuid.Nil {
+		test = p.Test.String()
+	}
+	return []any{p.fixed(), test}
 }
 
 // fixed is the language everyone gets, or empty if each gets their own.
@@ -243,18 +268,18 @@ type querier interface {
 
 func (s Store) Create(ctx context.Context, n New) (uuid.UUID, error) {
 	id := uuid.Must(uuid.NewV7())
-	_, err := s.DB.Exec(ctx, `INSERT INTO campaigns (id, brief, status, llm, language_mode) VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, ''), 'single'))`,
-		id, n.Brief, Composing, n.LLM, n.LanguageMode)
+	_, err := s.DB.Exec(ctx, `INSERT INTO campaigns (id, brief, status, llm, language_mode, ab_test) VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, ''), 'single'), $6)`,
+		id, n.Brief, Composing, n.LLM, n.LanguageMode, n.ABTest)
 	return id, err
 }
 
-const columns = `id, brief, status, llm, message, analysis, channels, language_mode, texts, added_links, version, created_at, approved_at, scheduled_at, start_problem, completed_at`
+const columns = `id, brief, status, llm, message, analysis, channels, language_mode, ab_test, texts, added_links, version, created_at, approved_at, scheduled_at, start_problem, completed_at`
 
 func scan(row pgx.CollectableRow) (Campaign, error) {
 	var c Campaign
 	var analysis, texts []byte
 	err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.LLM, &c.Message, &analysis, &c.Channels,
-		&c.LanguageMode, &texts, &c.AddedLinks, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.ScheduledAt, &c.StartProblem, &c.CompletedAt)
+		&c.LanguageMode, &c.ABTest, &texts, &c.AddedLinks, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.ScheduledAt, &c.StartProblem, &c.CompletedAt)
 	if err == nil && analysis != nil {
 		err = json.Unmarshal(analysis, &c.Analysis)
 	}
@@ -355,8 +380,8 @@ func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []s
 	return out, err
 }
 
-// Audience counts who the rule reaches. The consent and language split is
-// computed here, not by the model.
+// Audience counts who the rule reaches. The split by consent, language and
+// variant is computed here, not by the model.
 func (s Store) Audience(ctx context.Context, rule segment.Rule, plan Plan) (Audience, error) {
 	a := Audience{Groups: plan.emptyGroups()}
 	where, args, err := rule.Compile()
@@ -364,23 +389,23 @@ func (s Store) Audience(ctx context.Context, rule segment.Rule, plan Plan) (Audi
 		return a, err
 	}
 	n := len(args)
-	args = append(slices.Clone(args), plan.fixed())
-	users := fmt.Sprintf(`SELECT u.*, %s AS lang FROM users u WHERE %s`, plan.languageSQL(n+1), where)
+	args = append(slices.Clone(args), plan.keyArgs()...)
+	users := fmt.Sprintf(`SELECT u.*, %s FROM users u WHERE %s`, plan.keySQL(n+1), where)
 	rows, err := s.DB.Query(ctx, fmt.Sprintf(`
-		SELECT lang, count(*), count(*) FILTER (WHERE sms_consent), count(*) FILTER (WHERE email_consent),
+		SELECT lang, variant, count(*), count(*) FILTER (WHERE sms_consent), count(*) FILTER (WHERE email_consent),
 		       count(*) FILTER (WHERE NOT sms_consent AND NOT email_consent),
 		       (array_agg(name ORDER BY char_length(name) DESC))[1],
 		       (array_agg(last_name ORDER BY char_length(last_name) DESC))[1],
 		       (array_agg(city ORDER BY char_length(city) DESC))[1]
 		FROM (SELECT *, COALESCE(NULLIF(trim(first_name), ''), CASE lang WHEN 'tr' THEN $%d ELSE $%d END) AS name FROM (%s) t) t
-		GROUP BY lang`, n+2, n+3, users),
+		GROUP BY lang, variant`, n+3, n+4, users),
 		append(slices.Clone(args), i18n.NameFallback(i18n.TR), i18n.NameFallback(i18n.EN))...)
 	if err != nil {
 		return a, err
 	}
 	var g Group
 	var matched, none int
-	if _, err = pgx.ForEachRow(rows, []any{&g.Language, &matched, &g.SMS, &g.Email, &none, &g.Longest.FirstName, &g.Longest.LastName, &g.Longest.City}, func() error {
+	if _, err = pgx.ForEachRow(rows, []any{&g.Language, &g.Variant, &matched, &g.SMS, &g.Email, &none, &g.Longest.FirstName, &g.Longest.LastName, &g.Longest.City}, func() error {
 		a.Matched, a.SMS, a.Email, a.None = a.Matched+matched, a.SMS+g.SMS, a.Email+g.Email, a.None+none
 		*find(a.Groups, g.Key) = g
 		return nil
@@ -388,14 +413,14 @@ func (s Store) Audience(ctx context.Context, rule segment.Rule, plan Plan) (Audi
 		return a, err
 	}
 	rows, err = s.DB.Query(ctx, `
-		SELECT lang, first_name, last_name, city FROM (
-			SELECT *, row_number() OVER (PARTITION BY lang ORDER BY id) AS place FROM (`+users+`) t WHERE sms_consent OR email_consent) t
+		SELECT lang, variant, first_name, last_name, city FROM (
+			SELECT *, row_number() OVER (PARTITION BY lang, variant ORDER BY id) AS place FROM (`+users+`) t WHERE sms_consent OR email_consent) t
 		WHERE place <= 5 ORDER BY id`, args...)
 	if err != nil {
 		return a, err
 	}
 	var v content.Vars
-	_, err = pgx.ForEachRow(rows, []any{&g.Language, &v.FirstName, &v.LastName, &v.City}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&g.Language, &g.Variant, &v.FirstName, &v.LastName, &v.City}, func() error {
 		to := find(a.Groups, g.Key)
 		to.Sample = append(to.Sample, v)
 		return nil
@@ -521,7 +546,7 @@ func queue(ctx context.Context, tx pgx.Tx, c Campaign, recipients []recipient) (
 		render := func(s string) string { return content.Render(s, r.vars, r.key.Language) }
 		add := func(channel, to, subject, body string) {
 			queued[channel]++
-			rows = append(rows, []any{uuid.Must(uuid.NewV7()), c.ID, r.id, channel, to, r.key.Language, render(subject), render(body)})
+			rows = append(rows, []any{uuid.Must(uuid.NewV7()), c.ID, r.id, channel, to, r.key.Language, r.key.Variant, render(subject), render(body)})
 		}
 		if r.sms {
 			add(content.SMS, r.phone, "", text.SMSBody)
@@ -531,7 +556,7 @@ func queue(ctx context.Context, tx pgx.Tx, c Campaign, recipients []recipient) (
 		}
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"messages"},
-		[]string{"id", "campaign_id", "user_id", "channel", "recipient", "language", "subject", "body"}, pgx.CopyFromRows(rows)); err != nil {
+		[]string{"id", "campaign_id", "user_id", "channel", "recipient", "language", "variant", "subject", "body"}, pgx.CopyFromRows(rows)); err != nil {
 		return nil, err
 	}
 	_, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = COALESCE(approved_at, now()), started_at = now(), start_problem = NULL, updated_at = now()
@@ -561,8 +586,8 @@ func loadRecipients(ctx context.Context, tx pgx.Tx, c Campaign) ([]recipient, []
 	n := len(args)
 	rows, err := tx.Query(ctx, fmt.Sprintf(`
 		SELECT u.id, %s, u.first_name, u.last_name, u.city, u.phone, u.email, u.sms_consent AND $%d, u.email_consent AND $%d
-		FROM users u WHERE ((u.sms_consent AND $%d) OR (u.email_consent AND $%d)) AND %s ORDER BY u.id`, plan.languageSQL(n+3), n+1, n+2, n+1, n+2, where),
-		append(args, slices.Contains(c.Channels, content.SMS), slices.Contains(c.Channels, content.Email), plan.fixed())...)
+		FROM users u WHERE ((u.sms_consent AND $%d) OR (u.email_consent AND $%d)) AND %s ORDER BY u.id`, plan.keySQL(n+3), n+1, n+2, n+1, n+2, where),
+		slices.Concat(args, []any{slices.Contains(c.Channels, content.SMS), slices.Contains(c.Channels, content.Email)}, plan.keyArgs())...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -571,13 +596,13 @@ func loadRecipients(ctx context.Context, tx pgx.Tx, c Campaign) ([]recipient, []
 			*cur = v
 		}
 	}
-	groups := make([]Group, 0, 2)
+	var groups []Group
 	for _, k := range plan.Keys() {
 		groups = append(groups, Group{Key: k})
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (recipient, error) {
 		var r recipient
-		if err := row.Scan(&r.id, &r.key.Language, &r.vars.FirstName, &r.vars.LastName, &r.vars.City, &r.phone, &r.address, &r.sms, &r.email); err != nil {
+		if err := row.Scan(&r.id, &r.key.Language, &r.key.Variant, &r.vars.FirstName, &r.vars.LastName, &r.vars.City, &r.phone, &r.address, &r.sms, &r.email); err != nil {
 			return r, err
 		}
 		g := find(groups, r.key)

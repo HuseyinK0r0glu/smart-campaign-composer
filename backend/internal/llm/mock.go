@@ -241,10 +241,22 @@ func mockContent(brief string, key content.Key) content.Draft {
 	if formalRe.MatchString(t) {
 		greet = c.formal
 	}
+	sentence := strings.ToUpper(hook[0][:1]) + hook[0][1:] + "."
+	if key.Variant == content.Variants[1] { // side B leads with the offer
+		lead, title := c.mailNoDeal, "{{first_name}}, "+hook[0]
+		if offer != "" {
+			lead, title = strings.TrimSpace(deal), offer+": "+hook[1]
+		}
+		return content.Draft{
+			SMSBody:      greet + "! " + lead + " " + sentence,
+			EmailSubject: title,
+			EmailBody:    greet + ",\n\n" + dealMail + "\n\n" + sentence + "\n\n" + c.closing,
+		}
+	}
 	return content.Draft{
 		SMSBody:      greet + ", " + hook[0] + "." + deal,
 		EmailSubject: subject,
-		EmailBody:    greet + ",\n\n" + strings.ToUpper(hook[0][:1]) + hook[0][1:] + ".\n\n" + dealMail + "\n\n" + c.closing,
+		EmailBody:    greet + ",\n\n" + sentence + "\n\n" + dealMail + "\n\n" + c.closing,
 	}
 }
 

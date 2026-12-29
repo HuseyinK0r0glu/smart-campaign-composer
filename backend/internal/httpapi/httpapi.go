@@ -115,7 +115,7 @@ func (a API) CreateCampaign(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), composeBudget)
 	defer cancel()
 	lang := language(r)
-	asked := campaign.New{Brief: brief, LLM: a.Composer.LLM.Name(), LanguageMode: cmp.Or(value(in.LanguageMode), contract.LanguageModeSingle)}
+	asked := campaign.New{Brief: brief, LLM: a.Composer.LLM.Name(), LanguageMode: cmp.Or(value(in.LanguageMode), contract.LanguageModeSingle), ABTest: in.AbTest}
 	id, err := a.Store.Create(ctx, asked)
 	if err != nil {
 		respond(w, r, nil, err)
@@ -123,7 +123,7 @@ func (a API) CreateCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 	start := time.Now()
 	ctx = logging.With(ctx, slog.String("campaign", id.String()))
-	slog.InfoContext(ctx, "brief received", "characters", utf8.RuneCountInString(brief), "interface", lang, "language_mode", asked.LanguageMode)
+	slog.InfoContext(ctx, "brief received", "characters", utf8.RuneCountInString(brief), "interface", lang, "language_mode", asked.LanguageMode, "ab_test", asked.ABTest)
 	s := newStream(w)
 	defer s.close()
 	s.send("campaign", contract.CreatedEvent{Id: id})
@@ -159,7 +159,11 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, asked campaign.New, l
 	if !analysis.OK() {
 		return campaign.NeedsInput, analysis.Message, &analysis, nil
 	}
-	audience, err := a.Store.Audience(ctx, analysis.Rule, campaign.Plan{Mode: asked.LanguageMode, Language: analysis.Language})
+	plan := campaign.Plan{Mode: asked.LanguageMode, Language: analysis.Language}
+	if asked.ABTest {
+		plan.Test = id
+	}
+	audience, err := a.Store.Audience(ctx, analysis.Rule, plan)
 	if err != nil {
 		return "", "", &analysis, err
 	}
@@ -175,7 +179,7 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, asked campaign.New, l
 	}
 	texts, _, err := a.Composer.Write(ctx, asked.Brief, analysis, campaign.AllTargets(audience.Groups, analysis.Channels), composer.Sink{
 		Delta: func(k content.Key, field, text string) {
-			s.send("delta", contract.DeltaEvent{Language: contract.CopyLanguage(k.Language), Field: contract.ContentField(field), Text: text})
+			s.send("delta", contract.DeltaEvent{Language: contract.CopyLanguage(k.Language), Variant: toVariant(k), Field: contract.ContentField(field), Text: text})
 		},
 		Reset: func() { s.send("reset", struct{}{}) },
 	})

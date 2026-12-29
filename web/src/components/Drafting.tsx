@@ -1,6 +1,7 @@
 import { Fragment } from 'react'
 import type { Field } from '../api'
 import type { Live } from '../compose'
+import { versionKey, versionName } from '../text'
 import { useT } from '../i18n'
 import { ChannelIcon } from './Status'
 
@@ -14,13 +15,14 @@ export function Drafting({ live }: { live?: Live }) {
   return (
     <div className="drafting">
       <p className="step" role="status">{step}</p>
-      {writing && texts.map(({ language, content }, i) => {
+      {writing && texts.map(({ content, ...version }, i) => {
         // The caret sits at the end of the field being written: the last one with text.
         const field = i === texts.length - 1 && (['email_body', 'email_subject', 'sms_body'] as const).find((f) => content[f])
         const cls = (f: Field) => `writing${f === field ? ' active' : ''}`
-        const name = live?.languageMode === 'recipient' ? ` · ${t.languages[language]}` : ''
+        const named = versionName(version, live?.languageMode === 'recipient')
+        const name = named && ` · ${named}`
         return (
-          <Fragment key={language}>
+          <Fragment key={versionKey(version)}>
             {channels.includes('sms') && (
               <section className="channel"><h2><ChannelIcon value="sms" />SMS{name}</h2><p className={cls('sms_body')}>{content.sms_body}</p></section>
             )}

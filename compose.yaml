@@ -59,7 +59,7 @@ services:
     deploy:
       replicas: 2
     healthcheck: *health # fails while the database cannot be reached
-    stop_grace_period: 15s
+    stop_grace_period: 25s # a request in flight is settled within 20 s
     restart: unless-stopped
 
   web:

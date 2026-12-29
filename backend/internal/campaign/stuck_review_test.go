@@ -11,14 +11,14 @@ import (
 func TestListShowsAnAbandonedCampaignAsFailed(t *testing.T) {
 	pool := dbtest.New(t)
 	s := Store{pool}
-	stuck, err := s.Create(ctx, "abandoned", "mock")
+	stuck, err := s.Create(ctx, New{Brief: "abandoned", LLM: "mock"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE campaigns SET updated_at = now() - $2::interval WHERE id = $1`, stuck, composeTimeout+time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	running, err := s.Create(ctx, "still being prepared", "mock")
+	running, err := s.Create(ctx, New{Brief: "still being prepared", LLM: "mock"})
 	if err != nil {
 		t.Fatal(err)
 	}

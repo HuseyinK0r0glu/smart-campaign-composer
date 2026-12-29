@@ -28,8 +28,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
+// composeBudget limits the AI's work on a brief. Together with two saveTime it
+// stays below campaign.composeTimeout. A variable only for the tests.
+var composeBudget = 3 * time.Minute
+
 const (
-	composeBudget    = 3 * time.Minute // less than campaign.composeTimeout
+	saveTime         = 10 * time.Second
 	progressInterval = 500 * time.Millisecond
 	keepAlive        = 15 * time.Second
 )
@@ -129,6 +133,8 @@ func (a API) CreateCampaign(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(ctx, "compose", "err", err, "cause", errors.Unwrap(err))
 		status, message = campaign.Failed, publicError(err, lang)
 	}
+	ctx, cancel = saving(ctx)
+	defer cancel()
 	if status != campaign.Draft {
 		if err := a.Store.Finish(ctx, id, status, message, analysis); err != nil {
 			slog.ErrorContext(ctx, "finish compose", "err", err)
@@ -180,7 +186,15 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, asked campaign.New, l
 	if err != nil {
 		return "", "", &analysis, err
 	}
+	ctx, cancel := saving(ctx)
+	defer cancel()
 	return campaign.Draft, "", &analysis, a.Store.SaveDraft(ctx, id, analysis, texts)
+}
+
+// saving gives storing a result its own time: the AI may have used up all of
+// composeBudget, and the result would be lost with it.
+func saving(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), saveTime)
 }
 
 func (a API) EditCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) {

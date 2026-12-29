@@ -138,8 +138,8 @@ type Sink struct {
 }
 
 // Write generates one text per target, all in one answer so that they say the
-// same thing. If they still have issues after one
-// repair they are returned with them: the marketer can fix copy by hand, and
+// same thing. If they still have issues after one repair, or the repair gets no
+// answer, they are returned with them: the marketer can fix copy by hand, and
 // approval stays blocked until the blocking ones are gone.
 func (c Composer) Write(ctx context.Context, brief string, a Analysis, targets []content.Target, sink Sink) ([]content.Text, []content.Issue, error) {
 	fields := outputFields(targets)
@@ -162,6 +162,10 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, targets [
 		out, err := c.generate(ctx, req, fs.feed)
 		if errors.Is(err, llm.ErrIncomplete) {
 			continue
+		}
+		if err != nil && texts != nil {
+			slog.ErrorContext(ctx, "repair failed, keeping the first draft with its issues", "err", err, "cause", errors.Unwrap(err), "issues", len(issues))
+			break
 		}
 		if err != nil {
 			return nil, nil, err

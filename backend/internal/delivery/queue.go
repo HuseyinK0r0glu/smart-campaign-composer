@@ -10,9 +10,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// leaseTime is how long a worker owns a message. It must exceed the longest
-// time between two lease renewals: maxSlotWait plus the provider timeout.
+// leaseTime is how long a worker owns a message. It must exceed the longest time
+// a worker works on a message after renewing it: the wait for a slot, or
+// afterRenewal.
 const leaseTime = 30 * time.Second
+
+// afterRenewal is the longest that the steps after Begin take: the request,
+// logging its outcome, asking for the status, and writing the result.
+const afterRenewal = providerTimeout + 3*settleTime
 
 // Message is a claimed queue entry.
 type Message struct {

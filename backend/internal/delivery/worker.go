@@ -25,6 +25,7 @@ const (
 	pollInterval = 200 * time.Millisecond
 	maxAttempts  = 5
 	maxThrottles = 50
+	maxCrashes   = 5                // workers that may stop during a request for the same message
 	maxSlotWait  = 10 * time.Second // hand the message back rather than hold it longer
 	settleTime   = 5 * time.Second
 )
@@ -136,6 +137,15 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 	}
 	giveBack := func(d time.Duration) {
 		save(func(c context.Context) error { return w.queue.Requeue(c, m, d, "") })
+	}
+
+	if m.Crashes >= maxCrashes {
+		// The message itself may be what stops the workers. It may also have been
+		// delivered, so the provider is asked before giving up.
+		m.Ambiguous = true
+		m.Attempts += m.Crashes
+		save(func(c context.Context) error { return w.settleUnsent(c, m, "failed", "interrupted") })
+		return
 	}
 
 	for {

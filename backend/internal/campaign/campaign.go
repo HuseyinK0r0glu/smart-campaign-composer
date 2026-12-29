@@ -42,6 +42,53 @@ var (
 	ErrNobody   = i18n.New("nobody in this audience has consented to the selected channels")
 )
 
+// Reach is the number of recipients per channel; 0 for a channel not used.
+type Reach struct{ SMS, Email int }
+
+// An approval is for the audience on screen. It is recalculated at approval, and
+// a difference of a few people is accepted: up to 5, or 1% if that is more.
+const (
+	reachSlack        = 5
+	reachSlackPercent = 1
+)
+
+func (shown Reach) covers(now Reach) bool {
+	close := func(a, b int) bool { return max(a-b, b-a) <= max(reachSlack, a*reachSlackPercent/100) }
+	return close(shown.SMS, now.SMS) && close(shown.Email, now.Email)
+}
+
+// AudienceError refuses an approval because the audience is no longer what the
+// marketer saw.
+type AudienceError struct{ Now Reach }
+
+func (e AudienceError) Error() string { return e.Unwrap().Error() }
+func (e AudienceError) Unwrap() error {
+	return i18n.New("the audience changed while you were viewing it: now %d SMS and %d e-mail recipients. Check it and approve again", e.Now.SMS, e.Now.Email)
+}
+
+// Reach counts who an approval would send to right now.
+func (s Store) Reach(ctx context.Context, id uuid.UUID) (Reach, error) {
+	c, err := s.Get(ctx, id)
+	if err != nil {
+		return Reach{}, err
+	}
+	if c.Analysis == nil {
+		return Reach{}, ErrState
+	}
+	a, err := s.Audience(ctx, c.Analysis.Rule, c.Language())
+	if err != nil {
+		return Reach{}, err
+	}
+	var r Reach
+	if slices.Contains(c.Channels, content.SMS) {
+		r.SMS = a.SMS
+	}
+	if slices.Contains(c.Channels, content.Email) {
+		r.Email = a.Email
+	}
+	return r, nil
+}
+
 // InvalidError carries the content issues that block an approval.
 type InvalidError struct{ Issues []content.Issue }
 
@@ -221,10 +268,11 @@ func (s Store) Audience(ctx context.Context, rule segment.Rule, lang string) (Au
 }
 
 // Approve freezes the audience and content and queues the messages, all in one
-// transaction. It is idempotent: the row lock serializes concurrent approvals,
+// transaction. shown is what the marketer saw: if the audience moved too far
+// from it, nothing is queued and the campaign stays a draft. It is idempotent: the row lock serializes concurrent approvals,
 // and repeating the approval of the same version reports success without queuing
 // anything again. The unique key on messages is the backstop.
-func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
+func (s Store) Approve(ctx context.Context, id uuid.UUID, version int, shown Reach) error {
 	queued := map[string]int{}
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		c, err := get(ctx, tx, id, "FOR UPDATE")
@@ -247,6 +295,18 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 		}
 		if len(recipients) == 0 {
 			return ErrNobody
+		}
+		var now Reach
+		for _, r := range recipients {
+			if r.sms {
+				now.SMS++
+			}
+			if r.email {
+				now.Email++
+			}
+		}
+		if !shown.covers(now) {
+			return AudienceError{now}
 		}
 		if issues := c.Issues(longest); content.Blocking(issues) {
 			return InvalidError{issues}

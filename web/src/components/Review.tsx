@@ -75,11 +75,13 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
     setSending(true)
     if (await save()) {
       try {
-        onChange(await api.approve(campaign.id, latest.current.version))
+        onChange(await api.approve(campaign.id, latest.current.version, reach))
         return
       } catch (e) {
         const err = e as ApiError
-        setError({ text: err.message, stale: err.status === 409 })
+        // A changed audience is not a stale page: show the new numbers and let the marketer decide again.
+        if (err.reach) await api.get(campaign.id).then(onChange, () => undefined)
+        setError({ text: err.message, stale: err.status === 409 && !err.reach })
       }
     }
     setSending(false)
@@ -155,7 +157,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
             <button className="primary" onClick={approve} disabled={sending} autoFocus>{sending ? t.starting : t.send(num(total))}</button>
           </div>
         ) : (
-          <button className="primary" onClick={() => setConfirming(true)} disabled={blocked || total === 0}>{t.approve}</button>
+          <button className="primary" onClick={() => { if (!error?.stale) setError(undefined); setConfirming(true) }} disabled={blocked || total === 0}>{t.approve}</button>
         )}
       </div>
     </>

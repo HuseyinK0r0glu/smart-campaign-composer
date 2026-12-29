@@ -44,7 +44,11 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 		content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Approve(bg, id, 1); err != nil {
+	shown, err := s.Reach(bg, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(bg, id, 1, shown); err != nil {
 		t.Fatal(err)
 	}
 	return s, id

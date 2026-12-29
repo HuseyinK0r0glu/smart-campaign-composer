@@ -32,7 +32,7 @@ test('nothing is sent without a second, explicit confirmation', async () => {
   expect(api.approve).not.toHaveBeenCalled()
   screen.getByText(/cannot be undone/)
   await userEvent.click(button('Send 14 messages'))
-  expect(api.approve).toHaveBeenCalledExactlyOnceWith('c1', 1)
+  expect(api.approve).toHaveBeenCalledExactlyOnceWith('c1', 1, { sms: 6, email: 8 })
   await screen.findByText('sending now')
 })
 
@@ -44,7 +44,7 @@ test('an edit made right before approval is saved first, and that version is app
   await userEvent.click(button('Send 14 messages'))
   await screen.findByText('sending now')
   expect(vi.mocked(api.edit).mock.lastCall?.[3].sms_body).toBe('Hi {{first_name}}!')
-  expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length)
+  expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length, { sms: 6, email: 8 })
 })
 
 test('turning a channel off changes the total', async () => {
@@ -69,4 +69,19 @@ test('a conflict is explained and nothing is approved', async () => {
   button('Refresh the page')
   await userEvent.click(button('Approve and send')).catch(() => undefined)
   expect(api.approve).not.toHaveBeenCalled()
+})
+
+test('a changed audience is shown and has to be confirmed again', async () => {
+  const audience = { ...campaign.audience!, sms: 60 }
+  vi.mocked(api.approve).mockRejectedValueOnce(new ApiError('The audience changed', 409, undefined, { sms: 60, email: 8 }))
+  vi.spyOn(api, 'get').mockResolvedValue({ ...campaign, audience })
+  render(<Harness />)
+  await userEvent.click(button('Approve and send'))
+  await userEvent.click(button('Send 14 messages'))
+  await screen.findByText('The audience changed')
+  expect(screen.queryByRole('button', { name: 'Refresh the page' })).toBeNull()
+  await userEvent.click(button('Approve and send'))
+  await userEvent.click(button('Send 68 messages'))
+  await screen.findByText('sending now')
+  expect(api.approve).toHaveBeenLastCalledWith('c1', 1, { sms: 60, email: 8 })
 })

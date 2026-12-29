@@ -29,6 +29,12 @@ func rule(t *testing.T, conds string) segment.Rule {
 	return r
 }
 
+// seen is what the screen would show for the campaign right now.
+func seen(s Store, id uuid.UUID) Reach {
+	r, _ := s.Reach(ctx, id) // the zero value for a campaign that has no audience
+	return r
+}
+
 func draft(t *testing.T, pool *pgxpool.Pool, conds string, d content.Draft, channels ...string) (Store, uuid.UUID) {
 	t.Helper()
 	s := Store{pool}
@@ -117,7 +123,7 @@ func TestApproveQueuesOnlyConsentingChannels(t *testing.T) {
 	dbtest.User(t, pool, "Mail", "Izmir", false, true)
 	dbtest.User(t, pool, "None", "Izmir", false, false)
 	s, id := draft(t, pool, `{"type":"everyone"}`, valid, "sms", "email")
-	if err := s.Approve(ctx, id, 1); err != nil {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM messages WHERE channel = 'sms'`); n != 1 {
@@ -140,7 +146,7 @@ func TestConcurrentApprovalsQueueOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 10 {
 		wg.Go(func() {
-			if err := s.Approve(ctx, id, 1); err != nil {
+			if err := s.Approve(ctx, id, 1, seen(s, id)); err != nil {
 				t.Error("a repeated approval must succeed:", err)
 			}
 		})
@@ -160,13 +166,13 @@ func TestApproveRefuses(t *testing.T) {
 	if err != nil || c.Version != 2 {
 		t.Fatal(c.Version, err)
 	}
-	if err := s.Approve(ctx, id, 1); !errors.Is(err, ErrVersion) {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.Is(err, ErrVersion) {
 		t.Errorf("a stale version must not be approved: %v", err)
 	}
 	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, valid); !errors.Is(err, ErrVersion) {
 		t.Errorf("a stale edit must be refused: %v", err)
 	}
-	if err := s.Approve(ctx, id, 2); err != nil {
+	if err := s.Approve(ctx, id, 2, seen(s, id)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, valid); !errors.Is(err, ErrState) {
@@ -176,42 +182,42 @@ func TestApproveRefuses(t *testing.T) {
 	// 150 + "Abdurrahman" = 161
 	s, id = draft(t, pool, `{"type":"everyone"}`, content.Draft{SMSBody: "{{first_name}}" + strings.Repeat("a", 150)}, "sms")
 	var invalid InvalidError
-	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.As(err, &invalid) {
 		t.Errorf("an SMS that overflows for one recipient must be refused: %v", err)
 	}
 	phishing := content.Draft{SMSBody: "For your gift: evil.com"}
 	s, id = draft(t, pool, `{"type":"everyone"}`, phishing, "sms")
-	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.As(err, &invalid) {
 		t.Errorf("a link the AI invented must be refused: %v", err)
 	}
 	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, content.Draft{SMSBody: "Edited, for your gift: evil.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Approve(ctx, id, 2); !errors.As(err, &invalid) {
+	if err := s.Approve(ctx, id, 2, seen(s, id)); !errors.As(err, &invalid) {
 		t.Errorf("editing around an invented link must not clear it: %v", err)
 	}
 	if _, err := s.Edit(ctx, id, 2, []string{"sms"}, content.Draft{SMSBody: "Details at store.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Approve(ctx, id, 3); err != nil {
+	if err := s.Approve(ctx, id, 3, seen(s, id)); err != nil {
 		t.Errorf("a link the marketer typed is allowed: %v", err)
 	}
 	s, id = draft(t, pool, `{"type":"everyone"}`, content.Draft{SMSBody: "Go to https://evil.com"}, "sms")
 	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, content.Draft{SMSBody: "Go to https://evil.com."}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Approve(ctx, id, 2); !errors.As(err, &invalid) {
+	if err := s.Approve(ctx, id, 2, seen(s, id)); !errors.As(err, &invalid) {
 		t.Errorf("a period after an invented link must not clear it: %v", err)
 	}
 	s, id = draft(t, pool, `{"type":"everyone"}`, valid, "email")
-	if err := s.Approve(ctx, id, 1); !errors.Is(err, ErrNobody) {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.Is(err, ErrNobody) {
 		t.Errorf("nobody consents to e-mail: %v", err)
 	}
 	id, _ = s.Create(ctx, "x", "mock")
-	if err := s.Approve(ctx, id, 1); !errors.Is(err, ErrState) {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.Is(err, ErrState) {
 		t.Errorf("a composing campaign cannot be approved: %v", err)
 	}
-	if err := s.Approve(ctx, uuid.New(), 1); !errors.Is(err, ErrNotFound) {
+	if err := s.Approve(ctx, uuid.New(), 1, seen(s, uuid.New())); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown id: %v", err)
 	}
 }
@@ -220,7 +226,7 @@ func TestWithdrawnConsentDropsQueuedMessages(t *testing.T) {
 	pool := dbtest.New(t)
 	u := dbtest.User(t, pool, "Ali", "Izmir", true, true)
 	s, id := draft(t, pool, `{"type":"everyone"}`, valid, "sms", "email")
-	if err := s.Approve(ctx, id, 1); err != nil {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetConsent(ctx, u, "sms", false); err != nil {

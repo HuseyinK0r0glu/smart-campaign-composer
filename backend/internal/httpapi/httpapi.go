@@ -201,7 +201,11 @@ func (a API) ApproveCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUI
 	if !read(w, r, &in) {
 		return
 	}
-	if err := a.Store.Approve(r.Context(), id, in.Version); err != nil {
+	if in.Sms == nil || in.Email == nil {
+		fail(w, r, http.StatusUnprocessableEntity, i18n.New("Say how many recipients you saw for each channel."))
+		return
+	}
+	if err := a.Store.Approve(r.Context(), id, in.Version, campaign.Reach{SMS: *in.Sms, Email: *in.Email}); err != nil {
 		respond(w, r, nil, err)
 		return
 	}
@@ -344,6 +348,7 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 	var invalid campaign.InvalidError
+	var audience campaign.AudienceError
 	switch {
 	case err == nil:
 		reply(w, 200, v)
@@ -353,6 +358,8 @@ func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 		fail(w, r, http.StatusConflict, err)
 	case errors.Is(err, campaign.ErrNobody):
 		fail(w, r, http.StatusUnprocessableEntity, err)
+	case errors.As(err, &audience):
+		reply(w, http.StatusConflict, contract.Error{Error: i18n.Text(err, language(r)), Reach: &contract.Reach{Sms: audience.Now.SMS, Email: audience.Now.Email}})
 	case errors.As(err, &invalid):
 		reply(w, http.StatusUnprocessableEntity, contract.Error{Error: i18n.Text(err, language(r)), Issues: new(toIssues(invalid.Issues, language(r)))})
 	default:

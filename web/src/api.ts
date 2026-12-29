@@ -25,7 +25,7 @@ export type Message = Schemas['Message']
 export const campaignStatuses: CampaignStatus[] = ['needs_input', 'draft', 'failed', 'composing', 'sending', 'completed']
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly issues?: Issue[]) {
+  constructor(message: string, readonly status: number, readonly issues?: Issue[], readonly reach?: Schemas['Reach']) {
     super(message)
   }
 }
@@ -43,7 +43,7 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
   }
   if (!res.ok) {
     const e = (await res.json().catch(() => null)) as Schemas['Error'] | null
-    throw new ApiError(e?.error ?? t().unexpected, res.status, e?.issues)
+    throw new ApiError(e?.error ?? t().unexpected, res.status, e?.issues, e?.reach)
   }
   return res
 }
@@ -56,7 +56,8 @@ export const api = {
   get: (id: string) => json<Campaign>('GET', `/api/campaigns/${id}`),
   edit: (id: string, version: number, channels: Channel[], content: Content) =>
     json<Campaign>('PATCH', `/api/campaigns/${id}`, { version, channels, content } satisfies Schemas['EditRequest']),
-  approve: (id: string, version: number) => json<Campaign>('POST', `/api/campaigns/${id}/approve`, { version } satisfies Schemas['ApproveRequest']),
+  approve: (id: string, version: number, seen: Schemas['Reach']) =>
+    json<Campaign>('POST', `/api/campaigns/${id}/approve`, { version, ...seen } satisfies Schemas['ApproveRequest']),
   messages: (id: string, status: string, page: number) =>
     json<Message[]>('GET', `/api/campaigns/${id}/messages?status=${status}&page=${page}`),
   setConsent: (userId: number, channel: Channel, granted: boolean) =>

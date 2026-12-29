@@ -142,12 +142,12 @@ func TestWholeFlow(t *testing.T) {
 	if code := c.do("PATCH", path, map[string]any{"version": d.Version, "channels": d.Channels, "content": d.Content}, &edited); code != 200 {
 		t.Fatal(code)
 	}
-	if code := c.do("POST", path+"/approve", map[string]int{"version": d.Version}, nil); code != 409 {
+	if code := c.do("POST", path+"/approve", map[string]int{"version": d.Version, "sms": d.Audience.Sms, "email": d.Audience.Email}, nil); code != 409 {
 		t.Fatalf("approving the version before the edit: %d", code)
 	}
 	for range 2 { // a double click
 		var approved contract.Campaign
-		if code := c.do("POST", path+"/approve", map[string]int{"version": edited.Version}, &approved); code != 200 {
+		if code := c.do("POST", path+"/approve", map[string]int{"version": edited.Version, "sms": d.Audience.Sms, "email": d.Audience.Email}, &approved); code != 200 {
 			t.Fatal(code)
 		}
 	}
@@ -238,6 +238,7 @@ func TestBadRequests(t *testing.T) {
 		"consent channel":  {"PUT", user, m{"channel": "fax", "granted": true}, 422},
 		"consent no value": {"PUT", user, m{"channel": "sms"}, 422},
 		"unknown user":     {"PUT", "/api/users/999999/consent", m{"channel": "sms", "granted": true}, 404},
+		"no seen audience": {"POST", camp + "/approve", m{"version": 1}, 422},
 		"ready":            {"GET", "/readyz", nil, 200},
 	} {
 		var body m
@@ -245,7 +246,7 @@ func TestBadRequests(t *testing.T) {
 			t.Errorf("%s: got %d %v, want %d", name, code, body, r.want)
 		}
 	}
-	resp, err := http.Post(c.url+camp+"/approve", "text/plain", strings.NewReader(`{"version":1}`))
+	resp, err := http.Post(c.url+camp+"/approve", "text/plain", strings.NewReader(`{"version":1,"sms":1,"email":1}`))
 	if err != nil || resp.StatusCode != 415 {
 		t.Errorf("a cross-site form post must be refused: %v %v", resp.StatusCode, err)
 	}
@@ -280,7 +281,7 @@ func TestLanguages(t *testing.T) {
 		t.Fatalf("%+v", edited.Issues)
 	}
 	c.do("PATCH", path, map[string]any{"version": 2, "channels": []string{"sms"}, "content": content.Draft{SMSBody: "{{first_name}} {{city}}"}}, nil)
-	if code := c.do("POST", path+"/approve", map[string]int{"version": 3}, nil); code != 200 {
+	if code := c.do("POST", path+"/approve", map[string]int{"version": 3, "sms": d.Audience.Sms, "email": 0}, nil); code != 200 {
 		t.Fatal(code)
 	}
 	var text string

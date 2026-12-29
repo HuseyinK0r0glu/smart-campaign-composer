@@ -3,9 +3,11 @@ package delivery
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"campaign-composer/internal/content"
 	"campaign-composer/internal/contract"
 	"campaign-composer/internal/db/dbtest"
+	"campaign-composer/internal/logging"
 	"campaign-composer/internal/mockprovider"
 	"campaign-composer/internal/segment"
 
@@ -479,6 +482,53 @@ func TestSlowLookupDoesNotLoseTheResult(t *testing.T) {
 	w.handle(bg, m)
 	if s := stateOf(t, pool, m.ID); s.Status != "unknown" || s.Attempts != maxAttempts {
 		t.Errorf("got %+v, want unknown after %d attempts", s, maxAttempts)
+	}
+}
+
+// A worker that lost its lease must notice, and not count what it did not store.
+func TestLostLeaseIsNoticed(t *testing.T) {
+	old := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(old) })
+	for name, code := range map[string]int{"sent": 202, "failed": 400, "retried": 500} {
+		t.Run(name, func(t *testing.T) {
+			var out syncBuffer
+			logging.Setup(&out, "worker", "info")
+			pool := dbtest.New(t)
+			var takeOver func()
+			w := NewWorker(pool, serve(t, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				takeOver() // while the request is in flight
+				rw.WriteHeader(code)
+				fmt.Fprint(rw, `{"id":"p1"}`)
+			})))
+			approved(t, pool, 1, "sms")
+			stale := claimOne(t, w, "sms")
+			var owner Message
+			takeOver = func() {
+				if _, err := pool.Exec(bg, `UPDATE messages SET due_at = clock_timestamp()`); err != nil {
+					t.Error(err)
+				}
+				msgs, err := w.queue.Claim(bg, "sms", 1)
+				if err != nil || len(msgs) != 1 {
+					t.Error(msgs, err)
+					return
+				}
+				owner = msgs[0]
+			}
+			w.handle(bg, stale)
+			if n := w.tally.counts["sms"]; len(n) != 0 {
+				t.Errorf("the stale worker counted %v", n)
+			}
+			if s := stateOf(t, pool, stale.ID); s.Status != "sending" || s.Attempts != 0 {
+				t.Errorf("the stale worker changed the message: %+v", s)
+			}
+			if log := out.String(); !strings.Contains(log, "lost the message to another worker") || !strings.Contains(log, "message="+stale.ID.String()) ||
+				strings.Contains(log, "gave up") || strings.Contains(log, "will retry") {
+				t.Errorf("log: %s", log)
+			}
+			if err := w.queue.Settle(bg, owner, "sent", "p1", ""); err != nil {
+				t.Errorf("the owner cannot store its result: %v", err)
+			}
+		})
 	}
 }
 

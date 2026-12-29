@@ -43,7 +43,7 @@ CI (`.github/workflows/ci.yml`) runs `make test`, and in a second job `docker co
 - Every request to the provider goes through `Limiter.Reserve`, `Queue.Begin` and `Slot.Expired`, in that order.
 - `messages.id` is the idempotency key sent to the provider; it does not change on retry.
 - Do not remove `req.GetBody = nil` in `Provider.Send`. Without it Go resends a broken request by itself, bypassing the rate limit.
-- The worker's message updates carry the `lease` condition.
+- The worker's message updates carry the `lease` condition. An update that matches no row is `errLeaseLost`: log it, count nothing.
 - Starting and cancelling a scheduled campaign lock its row first and then check its status (`campaign/schedule.go`). Its audience is computed at the start, through the same `prepare` and `queue` as an approval.
 - Logs never contain names, addresses, phone numbers or message texts; log ids. `delivery/TestLogShowsDeliveryWithoutPersonalData` checks the worker.
 - If Claude fails, do not fall back to the mock; show the error.

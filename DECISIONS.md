@@ -29,6 +29,8 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **The list is filtered and sorted by the database.** Doing it in the browser would only cover the page that was loaded. Sort names are looked up in a fixed list; a parameter never becomes SQL.
 
+**An abandoned campaign is marked failed when it is read.** If the API stops while preparing one, it would stay "preparing" for ever. After 5 minutes, opening it or loading the list marks it failed, before the list is counted and filtered. Rejected: a periodic cleanup, one more background loop for a state that only matters when someone looks. The cost: the database says "composing" until then, and reading can write.
+
 ## AI
 
 **The model produces a closed rule language, not SQL.** JSON in `any_of / all_of` form with 7 condition types. Unknown fields, types, cities and out-of-range numbers are rejected. Only the backend builds SQL, and values are bind parameters. Rejected: running generated SQL under a read-only role. That would limit injection but make the rule harder to validate and to explain to the user.

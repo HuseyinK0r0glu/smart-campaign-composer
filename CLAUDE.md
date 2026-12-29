@@ -17,7 +17,7 @@ Only Docker is needed.
 
 Fast loop with local tools: `cd backend && go test ./...` (database tests are skipped without `TEST_DATABASE_URL`), `cd web && npm run check`, `cd web && npm run dev` (uses the API of a running `make up`).
 
-CI (`.github/workflows/ci.yml`) runs `make test`, and in a second job `docker compose up` without `.env` followed by `scripts/check-app.sh`. It needs no secrets; keep it that way.
+CI (`.github/workflows/ci.yml`) runs `make test`, and in a second job `docker compose up` without `.env` followed by `scripts/check-health.sh` and `scripts/check-app.sh`. It needs no secrets; keep it that way.
 
 ## Layout
 

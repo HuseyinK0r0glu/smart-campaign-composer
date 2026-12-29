@@ -35,6 +35,7 @@ jobs:
       - name: No .env and no API key
         run: test ! -e .env && test -z "${ANTHROPIC_API_KEY:-}"
       - run: docker compose up --build --detach --wait --wait-timeout 180
+      - run: ./scripts/check-health.sh
       - run: ./scripts/check-app.sh http://localhost:8088
       - name: Container logs
         if: failure()

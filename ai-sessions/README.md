@@ -2,9 +2,12 @@
 
 - Tool: Claude Code. The code, tests and documents were produced in these sessions.
 - Each `.jsonl` file is the raw record of one session, copied with `python3 scripts/export_sessions.py`. Conversations are not shortened, rewritten or translated, so parts of them are in Turkish.
-- Masked: API keys, tokens, email addresses, names of third parties and names of unrelated projects. They appear as labels such as `[EMAIL]`, `[OTHER_PROJECT]` and `[MASKED]`.
+- Masked: API keys, tokens, the ids in email tracking links, email addresses, names of third parties and names of unrelated projects. They appear as labels such as `[EMAIL]`, `[OTHER_PROJECT]` and `[MASKED]`.
 - A session commits its own record, so the file ends just before that commit.
 - Claude Code keeps a second copy of the same session for remote access (same record ids). It is a duplicate and is not included.
+- The four bonus items (CI, each recipient's language, scheduling, A/B test) were done in session `cb4ac7e5-….jsonl`. Its opening prompt was written by Claude Code, in session `3df8e416-3b22-5eb4-acc4-a45adc4f67a3`; so was a list of review suggestions for the rest of the code. Both were made at my request, and that session is included.
+- In the bonus session I chose to have all four items finished without stopping for my review of each design and diff. Claude Code merged those pull requests itself, after the tests and CI passed.
+- `9b6caa33-….jsonl` and `d2f9c040-….jsonl` are the sessions that worked on review findings at the same time, in their own branches and pull requests.
 - `d5f8cd4a-….jsonl` is the eval run of 2026-12-27. I had no Claude Pro account available at the time, so a friend ran the eval on their own computer and account and sent me the result. The prompts in that session are theirs. The session also fixed the eval's timing column and edited the README; those changes were checked and brought in during the main session. My friend agreed to the record being published.
 - My friend's prompts in that session, as typed, were:
   1. `sonuçları çıkar istediği şekilde ver bana` (get the results and give them to me the way they want). Asked which results, they picked the option "Claude ile eval" (eval with Claude).

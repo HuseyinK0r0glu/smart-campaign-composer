@@ -58,3 +58,19 @@ The eight findings came from my review of the code. The prompt that handed them 
 Two related bugs came up while the findings were checked, and I accepted their fixes too: when the AI's time limit ran out, the failure itself could not be stored (in #8), and a `Retry-After` number too large to parse was ignored (in #12).
 
 Afterwards, on a fresh clone of `main`, `make test` passed. One campaign went to all users while one of the two workers was killed: 7,459 of 7,459 messages accepted, 0 duplicates, a peak of 94 requests/s per channel, 0 `Retry-After` violations.
+
+## Five review points of 2026-12-29
+
+The five points and the prompt that handed them over were written by Claude Code in session `3df8e416-3b22-5eb4-acc4-a45adc4f67a3`. The work was done in session `d2f9c040-….jsonl`; the copy of that record here was taken before the work was finished.
+
+For point 1, Claude Code proved the problem, proposed options and stopped, and I chose option A. I then told it not to ask for the other points: for points 2–5 it recommended and implemented a solution, which I reviewed and approved afterwards. All five problems were reproduced, and none was rejected.
+
+| Point | Result | My reason | PR |
+|---|---|---|---|
+| 1. "%30" passed when the brief had 30 only as a number of days | A percentage has to match a percentage; a warning, not a block | An automatic check can be wrong, and the marketer reads the text before approving it, so they should make the final call | [#14](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/14) |
+| 2. `shop.com` passed when the brief had `myshop.com` | Links are compared whole. Also fixed: a period added after an invented link unblocked approval | I agree with comparing whole links; the `example.xyz` limit is fine because it is documented | [#15](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/15) |
+| 3. An old draft could reach far more people than the screen showed | Approval asks again when a channel moved by more than 5 people or 1%. A scheduled start is not compared | Small changes are normal and should not force another review, a bigger one should be looked at again; the audience of a scheduled campaign is meant to be calculated on the day | [#16](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/16) |
+| 4. The list showed an abandoned campaign as preparing | Marked failed when the list is read | I agree with marking it then | [#17](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/17) |
+| 5. Docker could not show an unhealthy worker or mock provider | Healthchecks, also checked in CI. Nothing is restarted because of them | I agree, as long as the documents say it does not restart anything | [#18](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/18) |
+
+Afterwards I asked for one more fix: the limiter test failed on a loaded machine. Its check of at most 100 requests a second is unchanged; callers now take a new slot when one expires, and the rate of 90 slots a second is read from the database clock ([#19](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/19)).

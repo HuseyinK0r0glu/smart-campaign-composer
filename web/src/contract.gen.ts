@@ -153,6 +153,11 @@ export interface components {
         MessageStatus: "queued" | "sending" | "sent" | "failed" | "skipped" | "unknown";
         /** @enum {string} */
         CopyLanguage: "en" | "tr";
+        /**
+         * @description single: one language for everyone. recipient: each recipient's preferred language.
+         * @enum {string}
+         */
+        LanguageMode: "single" | "recipient";
         /** @enum {string} */
         ContentField: "sms_body" | "email_subject" | "email_body";
         Meta: {
@@ -163,6 +168,11 @@ export interface components {
             sms_body: string;
             email_subject: string;
             email_body: string;
+        };
+        /** @description The copy in one language. */
+        Text: {
+            language: components["schemas"]["CopyLanguage"];
+            content: components["schemas"]["Content"];
         };
         /** @description Personalization values of one recipient. */
         Vars: {
@@ -180,6 +190,14 @@ export interface components {
             email: number;
             /** @description Of those, users who allow neither */
             none: number;
+            /** @description One for each text */
+            groups: components["schemas"]["AudienceGroup"][];
+        };
+        /** @description The part of the audience that gets one text. */
+        AudienceGroup: {
+            language: components["schemas"]["CopyLanguage"];
+            sms: number;
+            email: number;
             longest: components["schemas"]["Vars"];
             sample: components["schemas"]["Vars"][];
         };
@@ -190,6 +208,7 @@ export interface components {
             notes: string[];
         };
         Issue: {
+            language: components["schemas"]["CopyLanguage"];
             field: components["schemas"]["ContentField"];
             message: string;
             /** @description Approval is refused while it exists */
@@ -207,7 +226,9 @@ export interface components {
             message: string;
             analysis: components["schemas"]["Analysis"] | null;
             channels: components["schemas"]["Channel"][];
-            content: components["schemas"]["Content"];
+            language_mode: components["schemas"]["LanguageMode"];
+            /** @description Empty until the copy is written */
+            texts: components["schemas"]["Text"][];
             version: number;
             /** Format: date-time */
             created_at: string;
@@ -266,6 +287,7 @@ export interface components {
             /** Format: int64 */
             user_id: number;
             name: string;
+            language: components["schemas"]["CopyLanguage"];
             channel: components["schemas"]["Channel"];
             recipient: string;
             status: components["schemas"]["MessageStatus"];
@@ -278,12 +300,14 @@ export interface components {
         };
         CreateRequest: {
             brief: string;
+            language_mode?: components["schemas"]["LanguageMode"];
         };
         EditRequest: {
             /** @description The version the editor was looking at */
             version: number;
             channels: components["schemas"]["Channel"][];
-            content: components["schemas"]["Content"];
+            /** @description The same languages the campaign has */
+            texts: components["schemas"]["Text"][];
         };
         ApproveRequest: {
             version: number;
@@ -306,8 +330,10 @@ export interface components {
             analysis: components["schemas"]["Analysis"];
             rule_text: components["schemas"]["RuleText"];
             audience: components["schemas"]["Audience"];
+            language_mode: components["schemas"]["LanguageMode"];
         };
         DeltaEvent: {
+            language: components["schemas"]["CopyLanguage"];
             field: components["schemas"]["ContentField"];
             text: string;
         };

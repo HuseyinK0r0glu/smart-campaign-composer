@@ -1,7 +1,7 @@
 // Holds the campaign being generated above the router, so the stream survives
 // the move from the brief form to the campaign page.
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
-import { ApiError, compose, type Analysis, type Audience, type Campaign, type Channel, type Content } from './api'
+import { ApiError, compose, type Analysis, type Audience, type Campaign, type Channel, type Content, type CreateRequest, type LanguageMode, type Text } from './api'
 
 export type Live = {
   id: string
@@ -10,39 +10,45 @@ export type Live = {
   ruleText?: string[][]
   analysis?: Analysis
   channels: Channel[]
-  content: Content
+  languageMode?: LanguageMode
+  texts: Text[] // in the order the model writes them
   result?: Campaign
   lost?: boolean // the connection broke; the campaign page falls back to polling
 }
 
 const empty: Content = { sms_body: '', email_subject: '', email_body: '' }
 
-type Compose = { live?: Live; start: (brief: string, onCreated: (id: string) => void) => Promise<void> }
+function append(texts: Text[], { language, field, text }: { language: Text['language']; field: keyof Content; text: string }): Text[] {
+  const known = texts.some((x) => x.language === language) ? texts : [...texts, { language, content: empty }]
+  return known.map((x) => (x.language === language ? { ...x, content: { ...x.content, [field]: x.content[field] + text } } : x))
+}
+
+type Compose = { live?: Live; start: (request: CreateRequest, onCreated: (id: string) => void) => Promise<void> }
 const Context = createContext<Compose>({ start: async () => undefined })
 export const useCompose = () => useContext(Context)
 
 export function ComposeProvider({ children }: { children: ReactNode }) {
   const [live, setLive] = useState<Live>()
 
-  const start = useCallback(async (brief: string, onCreated: (id: string) => void) => {
+  const start = useCallback(async (request: CreateRequest, onCreated: (id: string) => void) => {
     let id = ''
     const update = (f: (l: Live) => Live) => setLive((l) => (l?.id === id ? f(l) : l))
     try {
-      await compose(brief, (e) => {
+      await compose(request, (e) => {
         switch (e.event) {
           case 'campaign':
             id = e.data.id
-            setLive({ id, brief, channels: [], content: empty })
+            setLive({ id, brief: request.brief, languageMode: request.language_mode, channels: [], texts: [] })
             onCreated(id)
             break
           case 'audience':
             update((l) => ({ ...l, audience: e.data.audience, ruleText: e.data.rule_text, analysis: e.data.analysis, channels: e.data.analysis.channels }))
             break
           case 'delta':
-            update((l) => ({ ...l, content: { ...l.content, [e.data.field]: l.content[e.data.field] + e.data.text } }))
+            update((l) => ({ ...l, texts: append(l.texts, e.data) }))
             break
           case 'reset':
-            update((l) => ({ ...l, content: empty }))
+            update((l) => ({ ...l, texts: [] }))
             break
           case 'done':
             update((l) => ({ ...l, result: e.data }))

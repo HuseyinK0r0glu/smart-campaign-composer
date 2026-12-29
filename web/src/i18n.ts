@@ -46,6 +46,9 @@ const en = {
   stepStart: 'Preparing the campaign', stepBrief: 'Reading the brief, working out the audience', stepWriting: 'Audience ready, writing the messages',
 
   email: 'Email', messages: 'Messages', previewAs: 'Preview as', nameless: 'User without a name',
+  abTest: 'A/B test: two variants, each to half of the people', variant: (name: string) => `Variant ${name}`, variantLabel: 'Variant',
+  abResults: 'Delivery by variant', people: 'People', sentOn: (channel: string) => `${channel} sent`,
+  noWinner: 'This shows delivery only. The mock provider reports no opens or clicks, so it cannot say which variant works better.',
   versions: 'Versions of the copy', nobodyGets: 'Nobody gets this version', hasProblem: 'Has a problem',
   toPeople: (n: string) => `To ${n} people`, notSent: 'Will not be sent', smsText: 'SMS text', subject: 'Subject', body: 'Body',
   parts: (n: number) => `Carriers may bill this as ${n} parts because of its length or non-GSM characters such as ş and ğ, which names can contain.`,
@@ -130,6 +133,9 @@ const tr: typeof en = {
   stepStart: 'Kampanya hazırlanıyor', stepBrief: 'Brief okunuyor, kitle çıkarılıyor', stepWriting: 'Kitle hazır, metinler yazılıyor',
 
   email: 'E-posta', messages: 'Mesajlar', previewAs: 'Önizlenen kişi', nameless: 'İsmi olmayan kullanıcı',
+  abTest: 'A/B testi: iki varyant, her biri kişilerin yarısına', variant: (name) => `Varyant ${name}`, variantLabel: 'Varyant',
+  abResults: 'Varyantlara göre gönderim', people: 'Kişi', sentOn: (channel) => `Giden ${channel}`,
+  noWinner: 'Burada yalnızca gönderim görünür. Mock sağlayıcı açılma ve tıklama bildirmediği için hangi varyantın daha iyi olduğu söylenemez.',
   versions: 'Metnin sürümleri', nobodyGets: 'Bu sürümü alacak kimse yok', hasProblem: 'Sorun var',
   toPeople: (n) => `${n} kişiye`, notSent: 'Gönderilmeyecek', smsText: 'SMS metni', subject: 'Konu', body: 'Metin',
   parts: (n) => `Uzunluk veya ş, ğ gibi Türkçe karakterler nedeniyle operatörde ${n} parça sayılabilir.`,

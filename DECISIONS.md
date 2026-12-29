@@ -85,6 +85,16 @@ A reminder that is wrong for the person who gets it is worse than a number that 
 
 **Times are UTC, compared on the database clock.** The browser sends the instant and shows its time zone next to it; the database decides whether it is in the past. Consent is checked at the start and before every request, as for any campaign.
 
+## A/B test
+
+**The variant is a hash of campaign and person, computed in SQL.** The review counts and the approval use the same expression, so the numbers on screen are the ones that are sent. A person always gets the same variant in a campaign, on both channels, however often approval or a scheduled start is repeated; another campaign divides people differently. Rejected: sorting the audience and cutting it in the middle. That gives exact halves, but a person's variant would change whenever somebody joins or leaves the audience, which happens between approval and a scheduled start.
+
+**The variant is stored on the message but is not part of its unique key.** With `(campaign, user, channel, variant)` a mistake in the split could send both variants to one person. The key stays `(campaign, user, channel)`, and the database refuses the second.
+
+**Both variants come from one request,** like the two languages, because B has to differ from A in an idea and the two have to make the same offer. Two equal variants are repaired once and are then a warning, not a block: the marketer may have a reason, and no rule for the recipient is broken.
+
+**No winner.** The mock provider reports only whether a message was accepted. Delivery rates differ by chance, not because of the text, so the page says what is missing instead of comparing them.
+
 ## Delivery
 
 **The guarantee: requested at least once, delivered at most once.** Sending exactly once over a network is impossible. The message id is the idempotency key and is the same on every attempt. If the connection drops after the provider accepted but before it answered, the message is marked ambiguous and asked again with the same key. When attempts run out, the provider is queried for the status. If that also gets no answer, the result is "Unknown", not "Failed", because a wrong "failed" leads to a second, manual send. The query and the write of the result have separate time limits, so a provider that does not answer cannot keep the result from being stored. This guarantee depends on the provider supporting idempotency keys.

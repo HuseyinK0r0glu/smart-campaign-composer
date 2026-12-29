@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Campaign, type Channel, type Field, type Text, type Vars } from '../api'
-import { channelName, fullDate, LIMITS, localInput, longestLength, nameFallback, num, smsParts, render, VARIABLES, zone } from '../text'
+import { channelName, fullDate, LIMITS, localInput, longestLength, nameFallback, num, smsParts, render, sameVersion, VARIABLES, versionKey, versionName, zone } from '../text'
 import { EmailPreview, SmsPreview } from './Preview'
 import { ChannelIcon } from './Status'
 import { useT } from '../i18n'
@@ -24,7 +24,7 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
   const text = edit.texts[shown]!
   const copy = text.language
   const audience = campaign.audience!
-  const groupOf = (x: Text) => audience.groups.find((g) => g.language === x.language)!
+  const groupOf = (x: Text) => audience.groups.find((g) => sameVersion(g, x))!
   const group = groupOf(text)
   const people: Vars[] = group.sample.length ? group.sample : [group.longest]
   const vars = people[person] ?? people[0]!
@@ -133,10 +133,10 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
         <div className="versions" role="group" aria-label={t.versions}>
           {edit.texts.map((x, i) => {
             const g = groupOf(x)
-            const broken = campaign.issues.some((is) => is.blocking && is.language === x.language)
+            const broken = campaign.issues.some((is) => is.blocking && sameVersion(is, x))
             return (
-              <button key={x.language} type="button" aria-pressed={i === shown} onClick={() => { setShown(i); setPerson(0) }}>
-                <strong>{t.languages[x.language]}</strong>
+              <button key={versionKey(x)} type="button" aria-pressed={i === shown} onClick={() => { setShown(i); setPerson(0) }}>
+                <strong>{versionName(x, campaign.language_mode === 'recipient')}</strong>
                 <span>{g.sms + g.email === 0 ? t.nobodyGets : ALL.filter(uses).map((ch) => `${num(ch === 'sms' ? g.sms : g.email)} ${channelName(ch)}`).join(' · ')}</span>
                 {broken && <em>{t.hasProblem}</em>}
               </button>
@@ -226,7 +226,7 @@ function TextField({ name, label, rows, extra, text, longest, campaign, disabled
   const value = text.content[name]
   const length = longestLength(value, longest, copy)
   const over = length > LIMITS[name]
-  const issues = campaign.texts.find((x) => x.language === copy)?.content[name] === value ? campaign.issues.filter((i) => i.language === copy && i.field === name) : []
+  const issues = campaign.texts.find((x) => sameVersion(x, text))?.content[name] === value ? campaign.issues.filter((i) => sameVersion(i, text) && i.field === name) : []
   const personalized = render(value, longest, copy) !== value
 
   function insert(variable: string) {

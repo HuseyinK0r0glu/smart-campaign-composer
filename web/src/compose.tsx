@@ -2,6 +2,7 @@
 // the move from the brief form to the campaign page.
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
 import { ApiError, compose, type Analysis, type Audience, type Campaign, type Channel, type Content, type CreateRequest, type LanguageMode, type Text } from './api'
+import { sameVersion, type Version } from './text'
 
 export type Live = {
   id: string
@@ -18,9 +19,9 @@ export type Live = {
 
 const empty: Content = { sms_body: '', email_subject: '', email_body: '' }
 
-function append(texts: Text[], { language, field, text }: { language: Text['language']; field: keyof Content; text: string }): Text[] {
-  const known = texts.some((x) => x.language === language) ? texts : [...texts, { language, content: empty }]
-  return known.map((x) => (x.language === language ? { ...x, content: { ...x.content, [field]: x.content[field] + text } } : x))
+function append(texts: Text[], { field, text, ...version }: Version & { field: keyof Content; text: string }): Text[] {
+  const known = texts.some((x) => sameVersion(x, version)) ? texts : [...texts, { ...version, content: empty }]
+  return known.map((x) => (sameVersion(x, version) ? { ...x, content: { ...x.content, [field]: x.content[field] + text } } : x))
 }
 
 type Compose = { live?: Live; start: (request: CreateRequest, onCreated: (id: string) => void) => Promise<void> }

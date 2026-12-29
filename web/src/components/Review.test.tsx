@@ -9,7 +9,7 @@ import { Review } from './Review'
 const vars = { first_name: 'Ayşe', last_name: 'Kaya', city: 'Izmir' }
 const campaign: Campaign = {
   id: 'c1', brief: 'b', status: 'draft', llm: 'mock', message: '', analysis: null, channels: ['sms', 'email'],
-  language_mode: 'single', texts: [{ language: 'en', content: { sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Hello' } }],
+  language_mode: 'single', ab_test: false, texts: [{ language: 'en', content: { sms_body: 'Hi {{first_name}}', email_subject: 'Subject', email_body: 'Hello' } }],
   version: 1, created_at: '2026-01-01T00:00:00Z', approved_at: null, scheduled_at: null, start_problem: null, completed_at: null, rule_text: [],
   audience: { matched: 10, sms: 6, email: 8, none: 1, groups: [{ language: 'en', sms: 6, email: 8, longest: vars, sample: [vars] }] }, issues: [],
 }
@@ -133,4 +133,21 @@ test('a later time is chosen in the local zone; a past one is refused', async ()
 test('a campaign that could not start says why', () => {
   render(<Harness initial={{ ...campaign, start_problem: 'nobody' }} />)
   screen.getByText(/nobody in the audience could be contacted/)
+})
+
+test('variants are edited apart, also in the same language', async () => {
+  const content = campaign.texts[0]!.content
+  const group = campaign.audience!.groups[0]!
+  const initial: Campaign = { ...campaign, ab_test: true,
+    texts: [{ language: 'en', variant: 'a', content }, { language: 'en', variant: 'b', content: { ...content, sms_body: 'Hello from B' } }],
+    audience: { ...campaign.audience!, groups: [{ ...group, variant: 'a', sms: 3, email: 4 }, { ...group, variant: 'b', sms: 3, email: 4 }] },
+    issues: [{ language: 'en', variant: 'b', field: 'sms_body', message: 'Same text', blocking: false }] }
+  vi.mocked(api.edit).mockImplementation(async (_id, version, channels, texts) => ({ ...initial, version: version + 1, channels, texts }))
+  render(<Harness initial={initial} />)
+  expect(screen.queryByText('Same text')).toBeNull()
+  await userEvent.click(button(/Variant B.*3 SMS/))
+  screen.getByText('Same text')
+  await userEvent.type(screen.getByLabelText('SMS text'), '!')
+  await waitFor(() => expect(api.edit).toHaveBeenCalled(), { timeout: 2000 })
+  expect(vi.mocked(api.edit).mock.lastCall?.[3].map((x) => [x.variant, x.content.sms_body])).toEqual([['a', 'Hi {{first_name}}'], ['b', 'Hello from B!']])
 })

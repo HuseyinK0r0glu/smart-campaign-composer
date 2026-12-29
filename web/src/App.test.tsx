@@ -14,12 +14,12 @@ afterEach(() => { cleanup(); setLang('en'); vi.unstubAllGlobals() })
 
 const base: Campaign = {
   id: 'c1', brief: 'Izmir campaign', status: 'draft', llm: 'mock', message: '', analysis: { language: 'en', channels: ['sms'], notes: [] },
-  channels: ['sms'], language_mode: 'single', texts: [{ language: 'en', content: { sms_body: 'Hi', email_subject: '', email_body: '' } }], version: 1,
+  channels: ['sms'], language_mode: 'single', ab_test: false, texts: [{ language: 'en', content: { sms_body: 'Hi', email_subject: '', email_body: '' } }], version: 1,
   created_at: '2026-01-01T00:00:00Z', approved_at: null, scheduled_at: null, start_problem: null, completed_at: null, rule_text: [['lives in Izmir']],
   audience: { matched: 5, sms: 3, email: 2, none: 0, groups: [{ language: 'en', sms: 3, email: 2, longest: { first_name: 'Ali', last_name: 'Kaya', city: 'Izmir' }, sample: [] }] }, issues: [],
 }
 const row: Message = { id: 'm1', user_id: 7, name: 'Ali Kaya', language: 'en', channel: 'sms', recipient: '+90', status: 'sent', attempts: 1, error: '', consent: true, updated_at: '' }
-const progress: Progress = { status: 'completed', counts: { sms: { sent: 3 } }, rate: [{ at: '2026-01-01T00:00:00Z', sms: 3, email: 0 }], problems: { throttled: 1 } }
+const progress: Progress = { status: 'completed', counts: { sms: { sent: 3 } }, variants: [], rate: [{ at: '2026-01-01T00:00:00Z', sms: 3, email: 0 }], problems: { throttled: 1 } }
 
 function backend(routes: Record<string, (init?: RequestInit) => Response>) {
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -50,9 +50,10 @@ test('a brief streams into a reviewable draft', async () => {
   await userEvent.type(screen.getByLabelText('Your campaign request'), 'Share the news with users in Izmir')
   expect(screen.getByRole<HTMLInputElement>('radio', { name: /One for everyone/ }).checked).toBe(true)
   await userEvent.click(screen.getByRole('radio', { name: /Each recipient/ }))
+  await userEvent.click(screen.getByRole('checkbox', { name: /A\/B test/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Prepare campaign' }))
   await screen.findByRole('button', { name: 'Approve and send' })
-  expect(asked).toEqual({ brief: 'Share the news with users in Izmir', language_mode: 'recipient' })
+  expect(asked).toEqual({ brief: 'Share the news with users in Izmir', language_mode: 'recipient', ab_test: true })
   screen.getByText('lives in Izmir')
   expect(screen.getByLabelText<HTMLTextAreaElement>('SMS text').value).toBe('Hi')
 })
@@ -170,4 +171,19 @@ test('cancelling too late is explained', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Cancel and edit' }))
   await screen.findByText('Sending has already started.')
   expect(started).toBe(true)
+})
+
+test('an A/B test shows delivery per variant and claims no winner', async () => {
+  backend({ 'GET /api/campaigns/c1': () => Response.json({ ...base, status: 'completed', ab_test: true, audience: null }), 'GET /api/campaigns/c1/messages': () => Response.json([]) })
+  vi.stubGlobal('EventSource', class {
+    addEventListener(_: string, f: (e: object) => void) {
+      const variants = [{ variant: 'a', people: 2, counts: { sms: { sent: 1, skipped: 1 } } }, { variant: 'b', people: 1, counts: { sms: { sent: 1 } } }]
+      setTimeout(() => f({ data: JSON.stringify({ ...progress, variants }) }))
+    }
+    close() {}
+  })
+  await open('/campaigns/c1')
+  const rows = (await screen.findByRole('region', { name: 'Delivery by variant' })).querySelectorAll('tbody tr')
+  expect([...rows].map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent))).toEqual([['A', '2', '1 / 2', '1', '0', '0'], ['B', '1', '1 / 1', '0', '0', '0']])
+  screen.getByText(/no opens or clicks/)
 })

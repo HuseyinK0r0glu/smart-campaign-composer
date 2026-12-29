@@ -249,6 +249,7 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 		w.tally.add(m.Channel, "throttled")
 		if w.tally.newPause(m.Channel, delay) {
 			slog.Warn("provider answered 429, pausing the channel for all workers", "channel", m.Channel, "wait", delay.Round(time.Millisecond), "retry_after", res.hasRetry)
+			warnIfCut(m, res)
 		}
 		if err := w.limiter.Pause(ctx, m.Channel, delay); err != nil {
 			slog.Error("pause channel", "channel", m.Channel, "err", err)
@@ -279,7 +280,15 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 		}
 		slog.Log(ctx, level, "send failed, will retry", "campaign", m.Campaign, "message", m.ID, "channel", m.Channel,
 			"reason", res.detail, "attempt", m.Attempts, "of", maxAttempts, "wait", delay.Round(time.Millisecond))
+		warnIfCut(m, res)
 		return nil
+	}
+}
+
+func warnIfCut(m Message, res result) {
+	if res.asked > maxRetryAfter {
+		slog.Warn("Retry-After is above the limit, waiting less than the provider asked", "channel", m.Channel, "message", m.ID,
+			"asked", res.asked, "wait", maxRetryAfter)
 	}
 }
 

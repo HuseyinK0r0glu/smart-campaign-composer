@@ -54,7 +54,8 @@ CI (`.github/workflows/ci.yml`) runs `make test`, and in a second job `docker co
 - The text rules in `content/content.go` and `web/src/text.ts` must match; the backend's are authoritative.
 - A schema change is a new `db/migrations/NNN_*.sql` file; applied files are never edited.
 - Every user-facing text exists in English and Turkish. Backend: write English in `i18n.New(...)` and add the Turkish to `i18n/turkish.go`. Web: add it to both dictionaries in `i18n.ts`. Tests and the type checker catch a missing one.
-- There are two independent languages: the interface (`Accept-Language`) and the copy (`analysis.language`, follows the brief). Name fallback and city spelling use the copy's.
+- The interface language (`Accept-Language`) and the copy's are independent. The copy is in `analysis.language` for everyone, or in each user's `preferred_language` (`campaigns.language_mode`). Name fallback and city spelling use the language of the text a person gets.
+- A campaign holds a list of texts, told apart by `content.Key`. `Plan.Keys` says which ones there are and `Plan.languageSQL` who gets which; audience and approval both use them.
 - Store codes, not sentences (`messages.last_error`), so that text can be shown in either language.
 - The mock has one parser per language: `llm/mock_en.go` and `llm/mock_tr.go`.
 - Code, comments and documents are in English. The database stores Istanbul and Izmir in their English form.

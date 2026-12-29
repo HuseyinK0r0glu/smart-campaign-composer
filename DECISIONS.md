@@ -42,7 +42,7 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 **Two separate calls.** Audience first, then copy. The copy can be checked against the longest name in the audience, and the user sees the audience without waiting for the text.
 
 **Prompt injection: limit its effect instead of trusting the model.**
-1. The brief is escaped as JSON and placed inside a tag it cannot close.
+1. The brief is escaped as JSON and placed inside a tag it cannot close. Invisible and text-direction characters are removed first, so the model does not read anything the marketer cannot see.
 2. The model has no tools and its output is a closed rule language. Even if it is fooled, the worst it can do is propose the wrong audience or copy.
 3. The consent filter, the limits and approval are outside the model.
 4. A link that is not in the brief blocks approval, in the backend too. A number that is not in the brief shows as a warning.

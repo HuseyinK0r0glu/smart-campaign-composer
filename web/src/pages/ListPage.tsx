@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { api, campaignStatuses, type CampaignList, type CampaignSort, type Summary } from '../api'
+import { api, campaignStatuses, type CampaignList, type CampaignSort, type CampaignStatus, type Summary } from '../api'
 import { Icon } from '../components/Icon'
 import { Status, StatusIcon } from '../components/Status'
 import { num, when } from '../text'
@@ -8,6 +8,7 @@ import { useT } from '../i18n'
 
 const columns: CampaignSort[] = ['brief', 'status', 'messages', 'date']
 const refreshInterval = 2000
+const scheduledInterval = 10_000
 
 export function ListPage() {
   const t = useT()
@@ -17,7 +18,8 @@ export function ListPage() {
   const [list, setList] = useState<CampaignList>()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const active = list?.campaigns.some((c) => c.status === 'sending' || c.status === 'composing')
+  const has = (...s: CampaignStatus[]) => list?.campaigns.some((c) => s.includes(c.status))
+  const interval = has('sending', 'composing') ? refreshInterval : has('scheduled') ? scheduledInterval : 0
 
   useEffect(() => {
     let current = true
@@ -26,9 +28,9 @@ export function ListPage() {
       (e: Error) => { if (current) setError(e.message) },
     )
     void load()
-    const timer = active ? setInterval(load, refreshInterval) : undefined
+    const timer = interval ? setInterval(load, interval) : undefined
     return () => { current = false; clearInterval(timer) }
-  }, [query, attempt, active])
+  }, [query, attempt, interval])
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -116,7 +118,7 @@ function Row({ campaign: c }: { campaign: Summary }) {
   return (
     <tr>
       <td className="col-brief"><Link to={`/campaigns/${c.id}`}>{c.brief}</Link></td>
-      <td className="col-status"><Status value={c.status} /></td>
+      <td className="col-status"><Status value={c.status} />{c.status === 'scheduled' && c.scheduled_at && <small><time dateTime={c.scheduled_at}>{when(c.scheduled_at)}</time></small>}</td>
       <td className="col-messages">
         {c.total > 0 ? t.sentOf(num(c.sent), num(c.total)) : <span className="none">{t.nothingSent}</span>}
         {c.status === 'sending' && <div className="track"><div style={{ width: `${(100 * c.sent) / c.total}%` }} /></div>}

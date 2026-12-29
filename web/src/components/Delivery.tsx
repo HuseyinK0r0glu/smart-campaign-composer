@@ -66,7 +66,7 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
   )
 }
 
-function ApprovedTexts({ campaign }: { campaign: Campaign }) {
+export function ApprovedTexts({ campaign }: { campaign: Campaign }) {
   const t = useT()
   return campaign.texts.map(({ language, content }) => {
     const name = campaign.texts.length > 1 ? ` · ${t.languages[language]}` : ''

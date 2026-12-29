@@ -64,13 +64,32 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **Approval applies to the version that was seen.** The request carries a version number; if the content changed in between, the answer is 409. A row lock serializes concurrent approvals, and a second approval of the same version succeeds without adding anything. `UNIQUE (campaign_id, user_id, channel)` is the last safeguard.
 
-**The audience is computed and frozen at approval, and has to match what was seen.** The number on screen and the number sent can differ by a few people if a new purchase comes in between, and I preferred the up-to-date one. A few means up to 5 recipients per channel, or 1% if that is more. Beyond that, up or down, nothing is queued: the screen shows the new numbers and asks again. The approval carries the numbers the screen showed. Limits: it compares counts and not people, and in a very small audience 5 is a large share. Rejected: asking again on any change, which a busy shop would trigger all the time.
+**The audience is computed and frozen when sending starts, and an approval has to match what was seen.** Without a schedule, sending starts at approval. The number on screen and the number sent can differ by a few people if a new purchase comes in between, and I preferred the up-to-date one. A few means up to 5 recipients per channel, or 1% if that is more. Beyond that, up or down, nothing is queued or scheduled: the screen shows the new numbers and asks again. The approval carries the numbers the screen showed. A scheduled start is not compared with them (see below). Limits: it compares counts and not people, and in a very small audience 5 is a large share. Rejected: asking again on any change, which a busy shop would trigger all the time.
+
+## Scheduling
+
+**A scheduled audience is computed at the sending time, not at approval.** The marketer approves a rule and the texts; the number is an estimate, and the screen says so.
+
+| | At the sending time (chosen) | Frozen at approval |
+|---|---|---|
+| "Added to cart in the last 30 days, did not buy", sent 5 days later | The 30 days before sending. Someone who bought meanwhile gets no reminder | The 30 days before approval. Buyers are still reminded |
+| What was approved | The rule; people and number can change | Exactly these people |
+| A new, longer name breaks the limit | Possible, so everything is checked again at the start | Not possible |
+| Implementation | A worker starts it | Messages wait in the queue with a later `due_at` |
+
+A reminder that is wrong for the person who gets it is worse than a number that moved. If the campaign cannot be sent as approved, nobody gets anything: it goes back to draft with the reason, instead of being sent to a part of the audience.
+
+**One row decides who wins.** A scheduled campaign has no messages, only its row. Starting and cancelling both lock that row and then read its status, so one of them wins and the other is told. Starting queues the messages and changes the status in one transaction, so a worker that dies leaves nothing behind and another one starts it. Every worker looks once a second, with `SKIP LOCKED`. Rejected: a scheduler process or a cron extension, which would be one more thing to run and would still need the same lock.
+
+**Cancelling returns to a draft with a new version.** The marketer usually wants to change something and send it later, so there is no "cancelled" status. The new version makes a late repeat of the old approval fail instead of scheduling it again.
+
+**Times are UTC, compared on the database clock.** The browser sends the instant and shows its time zone next to it; the database decides whether it is in the past. Consent is checked at the start and before every request, as for any campaign.
 
 ## Delivery
 
 **The guarantee: requested at least once, delivered at most once.** Sending exactly once over a network is impossible. The message id is the idempotency key and is the same on every attempt. If the connection drops after the provider accepted but before it answered, the message is marked ambiguous and asked again with the same key. When attempts run out, the provider is queried for the status. If that also gets no answer, the result is "Unknown", not "Failed", because a wrong "failed" leads to a second, manual send. The query and the write of the result have separate time limits, so a provider that does not answer cannot keep the result from being stored. This guarantee depends on the provider supporting idempotency keys.
 
-**Timed ownership (lease).** A worker takes a message for 30 seconds with `SKIP LOCKED`. If it dies, another worker takes over. An old worker that wakes up late has lost ownership and can neither send nor change the status. A worker that waits through a pause renews its lease before it waits again, so a live worker does not lose its message.
+**Timed ownership (lease).** A worker takes a message for 30 seconds with `SKIP LOCKED`. If it dies, another worker takes over. An old worker that wakes up late has lost ownership and can neither send nor change the status; it logs the loss and does not count the message. A worker that waits through a pause renews its lease before it waits again, so a live worker does not lose its message.
 
 **A message that keeps stopping workers is given up.** `attempts` is stored only after an answer, so a message that crashes its worker would be tried forever. Every request is written to `send_attempts` before it leaves; one that never got an outcome means that the worker stopped in between. After 5 of those the provider is asked for the status, and the message ends as sent, failed or unknown. This budget is separate from the 5 attempts: a killed worker costs a healthy message one of its five, a normal restart and a 429 cost nothing. Rejected: a counter of takeovers. It would also count messages that the stopped worker was only holding. Limit: a crash before the request is not counted.
 

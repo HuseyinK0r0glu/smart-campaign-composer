@@ -14,6 +14,8 @@ import (
 	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/config"
+	"campaign-composer/internal/content"
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/db"
 	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/llm"
@@ -25,15 +27,17 @@ import (
 type sample struct {
 	brief, lang string
 	daysAgo     int
+	mode        contract.LanguageMode
 	approve     bool // the workers then really send it, to the mock provider
 }
 
 var samples = []sample{
-	{"Remind users in Istanbul who added a product to their cart in the last 30 days but did not make a purchase about our 30% discount. Keep it friendly but short.", i18n.EN, 0, false},
-	{"Son 60 günde kozmetik kategorisinden alışveriş yapan kadınlara %15 indirim gönder.", i18n.TR, 2, false},
-	{"Prepare a nice campaign that will sell a lot.", i18n.EN, 5, false}, // too vague: needs input
-	{"Send a thank you message to customers who made at least 2 purchases in the last 6 months.", i18n.EN, 12, true},
-	{"Ankara ve İzmir'deki müşterilere sadece SMS ile hafta sonu kampanyamızı duyur.", i18n.TR, 40, true},
+	{"Remind users in Istanbul who added a product to their cart in the last 30 days but did not make a purchase about our 30% discount. Keep it friendly but short.", i18n.EN, 0, contract.LanguageModeSingle, false},
+	{"Son 60 günde kozmetik kategorisinden alışveriş yapan kadınlara %15 indirim gönder.", i18n.TR, 2, contract.LanguageModeSingle, false},
+	{"Tell customers in Ankara that they get 25% off sports products this week.", i18n.EN, 1, contract.LanguageModeRecipient, false},
+	{"Prepare a nice campaign that will sell a lot.", i18n.EN, 5, contract.LanguageModeSingle, false}, // too vague: needs input
+	{"Send a thank you message to customers who made at least 2 purchases in the last 6 months.", i18n.EN, 12, contract.LanguageModeSingle, true},
+	{"Ankara ve İzmir'deki müşterilere sadece SMS ile hafta sonu kampanyamızı duyur.", i18n.TR, 40, contract.LanguageModeSingle, true},
 }
 
 func main() {
@@ -75,7 +79,7 @@ func add(ctx context.Context, pool *pgxpool.Pool, s sample) error {
 	if err != nil {
 		return err
 	}
-	id, err := store.Create(ctx, s.brief, ai.LLM.Name())
+	id, err := store.Create(ctx, campaign.New{Brief: s.brief, LLM: ai.LLM.Name(), LanguageMode: s.mode})
 	if err != nil {
 		return err
 	}
@@ -85,15 +89,15 @@ func add(ctx context.Context, pool *pgxpool.Pool, s sample) error {
 	if !a.OK() {
 		return store.Finish(ctx, id, campaign.NeedsInput, a.Message, &a)
 	}
-	audience, err := store.Audience(ctx, a.Rule, a.Language)
+	audience, err := store.Audience(ctx, a.Rule, campaign.Plan{Mode: s.mode, Language: a.Language})
 	if err != nil {
 		return err
 	}
-	draft, _, err := ai.Write(ctx, s.brief, a, audience.Longest, composer.Sink{Delta: func(string, string) {}, Reset: func() {}})
+	texts, _, err := ai.Write(ctx, s.brief, a, campaign.AllTargets(audience.Groups, a.Channels), composer.Sink{Delta: func(content.Key, string, string) {}, Reset: func() {}})
 	if err != nil {
 		return err
 	}
-	if err := store.SaveDraft(ctx, id, a, draft); err != nil || !s.approve {
+	if err := store.SaveDraft(ctx, id, a, texts); err != nil || !s.approve {
 		return err
 	}
 	shown, err := store.Reach(ctx, id)
@@ -109,6 +113,7 @@ func summary(ctx context.Context, pool *pgxpool.Pool) error {
 		{"  allow SMS", `SELECT count(*) FROM users WHERE sms_consent`},
 		{"  allow email", `SELECT count(*) FROM users WHERE email_consent`},
 		{"  allow neither", `SELECT count(*) FROM users WHERE NOT sms_consent AND NOT email_consent`},
+		{"  prefer English", `SELECT count(*) FROM users WHERE preferred_language = 'en'`},
 		{"  without a first name", `SELECT count(*) FROM users WHERE trim(first_name) = ''`},
 		{"visits, carts and purchases", `SELECT count(*) FROM events`},
 		{"campaigns", `SELECT count(*) FROM campaigns`},

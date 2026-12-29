@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"campaign-composer/internal/content"
 	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/segment"
 )
@@ -35,7 +36,7 @@ func (m Mock) Generate(ctx context.Context, req Request, onText func(string)) (s
 	if req.Task == TaskSegment {
 		out = mockAnalysis(brief, req.Lang)
 	} else {
-		out = mockContent(brief)
+		out = mockTexts(brief, req.Texts)
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
@@ -172,12 +173,6 @@ func mockOffer(t, lang string) string {
 	return ""
 }
 
-type mockDraft struct {
-	SMSBody      string `json:"sms_body"`
-	EmailSubject string `json:"email_subject"`
-	EmailBody    string `json:"email_body"`
-}
-
 // mockCopy is the fixed wording of the mock in one language.
 type mockCopy struct {
 	news, cart, lapsed, buyer       [2]string // sentence in the text, email subject
@@ -209,8 +204,21 @@ var mockCopies = map[string]mockCopy{
 	},
 }
 
-func mockContent(brief string) mockDraft {
-	t, lang := segment.Fold(brief), copyLanguage(brief)
+// mockTexts writes every text asked for. Several are told apart by a prefix.
+func mockTexts(brief string, keys []content.Key) any {
+	if len(keys) == 1 {
+		return mockContent(brief, keys[0])
+	}
+	out := map[string]string{}
+	for _, k := range keys {
+		d := mockContent(brief, k)
+		out[k.Prefix()+"sms_body"], out[k.Prefix()+"email_subject"], out[k.Prefix()+"email_body"] = d.SMSBody, d.EmailSubject, d.EmailBody
+	}
+	return out
+}
+
+func mockContent(brief string, key content.Key) content.Draft {
+	t, lang := segment.Fold(brief), key.Language
 	c, offer := mockCopies[lang], mockOffer(t, lang)
 	any := func(res ...*regexp.Regexp) bool {
 		return slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.MatchString(t) })
@@ -233,7 +241,7 @@ func mockContent(brief string) mockDraft {
 	if formalRe.MatchString(t) {
 		greet = c.formal
 	}
-	return mockDraft{
+	return content.Draft{
 		SMSBody:      greet + ", " + hook[0] + "." + deal,
 		EmailSubject: subject,
 		EmailBody:    greet + ",\n\n" + strings.ToUpper(hook[0][:1]) + hook[0][1:] + ".\n\n" + dealMail + "\n\n" + c.closing,

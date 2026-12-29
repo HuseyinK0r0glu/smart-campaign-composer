@@ -6,6 +6,8 @@ package llm
 import (
 	"context"
 	"errors"
+
+	"campaign-composer/internal/content"
 )
 
 // Task identifies what a request is for. The Mock uses it to pick a behaviour.
@@ -19,7 +21,8 @@ const (
 // Request is a single structured-output call.
 type Request struct {
 	Task   Task
-	Lang   string // language for text aimed at the marketer; the prompt says so too
+	Lang   string        // language for text aimed at the marketer; the prompt says so too
+	Texts  []content.Key // the texts to write, for TaskContent
 	System string
 	User   string
 	Schema map[string]any

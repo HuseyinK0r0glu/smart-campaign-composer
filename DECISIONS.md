@@ -37,12 +37,12 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **An empty rule does not mean "everyone".** To target everyone, the model has to write `everyone` explicitly. Missing output cannot turn into a mass send by accident.
 
-**Everything is validated again despite structured output.** The schema fixes the shape but does not express rules such as city names or number ranges. When validation fails, the error goes back to the model once. If the second attempt also fails, the audience step stops; for copy, the draft is shown to the marketer together with its problems.
+**Everything is validated again despite structured output.** The schema fixes the shape but does not express rules such as city names or number ranges. When validation fails, the error goes back to the model once. If the second attempt also fails, the audience step stops; for copy, the draft is shown to the marketer together with its problems. The same happens when the second call gets no answer: a readable first draft is worth more than an error, and its blocking problems still stop approval. Storing the outcome has its own time limit, so it also works when the AI has used up its three minutes.
 
 **Two separate calls.** Audience first, then copy. The copy can be checked against the longest name in the audience, and the user sees the audience without waiting for the text.
 
 **Prompt injection: limit its effect instead of trusting the model.**
-1. The brief is escaped as JSON and placed inside a tag it cannot close.
+1. The brief is escaped as JSON and placed inside a tag it cannot close. Invisible and text-direction characters are removed first, so the model does not read anything the marketer cannot see.
 2. The model has no tools and its output is a closed rule language. Even if it is fooled, the worst it can do is propose the wrong audience or copy.
 3. The consent filter, the limits and approval are outside the model.
 4. A link that is not in the brief blocks approval, in the backend too. A number that is not in the brief shows as a warning, and so does a percentage that the brief does not have as a percentage: the 30 of "the last 30 days" does not allow "30% off". It is a warning and not a block, because a marketer may change a discount on purpose while editing. Other units are not compared, so "30 TL" still passes when the brief has "30 days".

@@ -11,7 +11,7 @@
 
 - Tool: Claude Code. The code, tests and documents were produced in these sessions.
 - Each `.jsonl` file is the raw record of one session, copied with `python3 scripts/export_sessions.py`. Conversations are not shortened, rewritten or translated, so parts of them are in Turkish.
-- Masked: API keys, tokens, the ids in email tracking links, email addresses, names of third parties and names of unrelated projects. They appear as labels such as `[EMAIL]`, `[OTHER_PROJECT]` and `[MASKED]`.
+- Masked: API keys, tokens, the ids in email tracking links, email addresses, names of third parties, names of unrelated projects and a listing of my personal files. They appear as labels such as `[EMAIL]`, `[OTHER_PROJECT]` and `[MASKED]`.
 - A session that commits its own record ends just before that commit. This is the case for `3df8e416-….jsonl`, which made the last commits. The other records are complete.
 - Claude Code keeps a second copy of the same session for remote access (same record ids). It is a duplicate and is not included.
 - In the bonus session I chose to have all four items finished without stopping for my review of each design and diff. Claude Code merged those pull requests itself, after the tests and CI passed.

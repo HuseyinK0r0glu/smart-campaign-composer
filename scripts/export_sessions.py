@@ -21,6 +21,8 @@ RULES = [
     (r"gh[opsu]_[A-Za-z0-9]{20,}", "[GITHUB_TOKEN]"),
     # example.com addresses are seed data; noreply is the commit trailer
     (r"[A-Za-z0-9._%+-]+@(?!example\.com|anthropic\.com)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|tr|io|ai|dev)\b", "[EMAIL]"),
+    # tracking links in emails: the token and the id of the email, also URL-encoded
+    (r"(?i)((?:[?&]|%3F|%26|\\u0026)(?:token|eid)(?:=|%3D|\\u003d))(?!\[)[^\s\"'\\&<>)\]%]+", r"\1[TRACKING]"),
     (r"Desktop[-/](?!INSIDER.ONE.CASE)[A-Za-z0-9][A-Za-z0-9_-]*", "Desktop/[OTHER_PROJECT]"),
 ]
 

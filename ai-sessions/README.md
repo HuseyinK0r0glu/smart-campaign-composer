@@ -1,13 +1,21 @@
 # AI session records
 
+| Session | What it was for | Who wrote the prompts |
+|---|---|---|
+| `fbefbc44-….jsonl` (and its subagent) | The app, both languages, documents, my requests of 26 and 27 December | Me |
+| `d5f8cd4a-….jsonl` | The eval with Claude on 27 December | A friend, on their account |
+| `3df8e416-….jsonl` | Check against the case, review suggestions, the prompts for the three sessions below, and the final check | Me |
+| `cb4ac7e5-….jsonl` | The four bonus items | Opening prompt by Claude Code in `3df8e416`; the later messages are mine |
+| `9b6caa33-….jsonl` | My eight review findings | Findings mine; opening prompt by Claude Code in `3df8e416`; the later message is mine |
+| `d2f9c040-….jsonl` | Claude Code's five review points | Opening prompt and a draft of my approval message by Claude Code in `3df8e416`; the other messages are mine |
+
 - Tool: Claude Code. The code, tests and documents were produced in these sessions.
 - Each `.jsonl` file is the raw record of one session, copied with `python3 scripts/export_sessions.py`. Conversations are not shortened, rewritten or translated, so parts of them are in Turkish.
 - Masked: API keys, tokens, the ids in email tracking links, email addresses, names of third parties and names of unrelated projects. They appear as labels such as `[EMAIL]`, `[OTHER_PROJECT]` and `[MASKED]`.
-- A session commits its own record, so the file ends just before that commit.
+- A session that commits its own record ends just before that commit. This is the case for `3df8e416-….jsonl`, which made the last commits. The other records are complete.
 - Claude Code keeps a second copy of the same session for remote access (same record ids). It is a duplicate and is not included.
-- The four bonus items (CI, each recipient's language, scheduling, A/B test) were done in session `cb4ac7e5-….jsonl`. Its opening prompt was written by Claude Code, in session `3df8e416-3b22-5eb4-acc4-a45adc4f67a3`; so was a list of review suggestions for the rest of the code. Both were made at my request, and that session is included.
 - In the bonus session I chose to have all four items finished without stopping for my review of each design and diff. Claude Code merged those pull requests itself, after the tests and CI passed.
-- `9b6caa33-….jsonl` and `d2f9c040-….jsonl` are the sessions that worked on review findings at the same time, in their own branches and pull requests.
+- The last three sessions in the table ran at the same time, in their own branches and pull requests.
 - `d5f8cd4a-….jsonl` is the eval run of 2026-12-27. I had no Claude Pro account available at the time, so a friend ran the eval on their own computer and account and sent me the result. The prompts in that session are theirs. The session also fixed the eval's timing column and edited the README; those changes were checked and brought in during the main session. My friend agreed to the record being published.
 - My friend's prompts in that session, as typed, were:
   1. `sonuçları çıkar istediği şekilde ver bana` (get the results and give them to me the way they want). Asked which results, they picked the option "Claude ile eval" (eval with Claude).
@@ -42,7 +50,9 @@ After using the app and reading the code I asked for these on 2026-12-27. My ori
 
 ## My code review of 2026-12-29
 
-The eight findings came from my review of the code. The prompt that handed them over was written by Claude Code in session `3df8e416-3b22-5eb4-acc4-a45adc4f67a3`. Claude Code first proved each finding with a failing test and proposed a fix and an alternative; then it stopped for my decision. All eight were real, and I accepted all eight proposed fixes.
+**Raised by me.** I found these eight by reading the code myself, after Claude Code had explained the project and suggested other review points in session `3df8e416`. In that session Claude Code compared them with the code before writing the prompt. It corrected one: I had written that `Retry-After` has no upper limit, but there was one, of 24 hours.
+
+In session `9b6caa33` Claude Code then proved each finding with a failing test, proposed a fix and an alternative, and stopped for my decision. All eight were real. I accepted all eight proposed fixes with one answer ("Fix all then commit push pr merge"); the solutions are Claude Code's.
 
 | Finding | Result | PR |
 |---|---|---|
@@ -61,11 +71,13 @@ Afterwards, on a fresh clone of `main`, `make test` passed. One campaign went to
 
 ## Five review points of 2026-12-29
 
-The five points and the prompt that handed them over were written by Claude Code in session `3df8e416-3b22-5eb4-acc4-a45adc4f67a3`. The work was done in session `d2f9c040-….jsonl`; the copy of that record here was taken before the work was finished.
+**Raised by Claude Code, not by me.** The five points and the prompt that handed them over were written by Claude Code in session `3df8e416`. The work was done in session `d2f9c040`.
 
 For point 1, Claude Code proved the problem, proposed options and stopped, and I chose option A. I then told it not to ask for the other points: for points 2–5 it recommended and implemented a solution, which I reviewed and approved afterwards. All five problems were reproduced, and none was rejected.
 
-| Point | Result | My reason | PR |
+My approval message was drafted by Claude Code in `3df8e416`. It left the reasons for points 1 and 3 open, and I filled those in. The wording for points 2, 4 and 5, and for the scheduled start in point 3, is from the draft, and I agreed with it.
+
+| Point | Result | Reason in my approval | PR |
 |---|---|---|---|
 | 1. "%30" passed when the brief had 30 only as a number of days | A percentage has to match a percentage; a warning, not a block | An automatic check can be wrong, and the marketer reads the text before approving it, so they should make the final call | [#14](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/14) |
 | 2. `shop.com` passed when the brief had `myshop.com` | Links are compared whole. Also fixed: a period added after an invented link unblocked approval | I agree with comparing whole links; the `example.xyz` limit is fine because it is documented | [#15](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/15) |
@@ -73,4 +85,8 @@ For point 1, Claude Code proved the problem, proposed options and stopped, and I
 | 4. The list showed an abandoned campaign as preparing | Marked failed when the list is read | I agree with marking it then | [#17](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/17) |
 | 5. Docker could not show an unhealthy worker or mock provider | Healthchecks, also checked in CI. Nothing is restarted because of them | I agree, as long as the documents say it does not restart anything | [#18](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/18) |
 
-Afterwards I asked for one more fix: the limiter test failed on a loaded machine. Its check of at most 100 requests a second is unchanged; callers now take a new slot when one expires, and the rate of 90 slots a second is read from the database clock ([#19](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/19)).
+One more fix followed. Claude Code noticed in `d2f9c040` that the limiter test could fail on a loaded machine, and suggested fixing it in `3df8e416`; I asked for the fix. Its check of at most 100 requests a second is unchanged; callers now take a new slot when one expires, and the rate of 90 slots a second is read from the database clock ([#19](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/19)).
+
+## Final check of 2026-12-30
+
+Done by Claude Code in session `3df8e416` at my request: `make test` and `docker compose up` without `.env` on a clean checkout of `main`, a combined failure test (the results are in the main `README.md`), and a comparison of the documents with the code. Only documents and session records changed after it.

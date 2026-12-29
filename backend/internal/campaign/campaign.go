@@ -181,7 +181,6 @@ func (s Store) Get(ctx context.Context, id uuid.UUID) (Campaign, error) {
 	return get(ctx, s.DB, id, "")
 }
 
-// Finish ends composing without a draft: a question for the marketer or a failure.
 // failAbandoned marks campaigns that have been composing for too long as failed.
 // It runs before a campaign is read, alone or in the list, so that neither shows
 // one as still being prepared. A nil id means all of them.
@@ -191,6 +190,7 @@ func (s Store) failAbandoned(ctx context.Context, id *uuid.UUID) error {
 	return err
 }
 
+// Finish ends composing without a draft: a question for the marketer or a failure.
 func (s Store) Finish(ctx context.Context, id uuid.UUID, status contract.CampaignStatus, message string, a *composer.Analysis) error {
 	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = $2, message = $3, analysis = $4, updated_at = now()
 		WHERE id = $1 AND status = 'composing'`, id, status, message, a)
@@ -276,8 +276,9 @@ func (s Store) Audience(ctx context.Context, rule segment.Rule, lang string) (Au
 
 // Approve freezes the audience and content and queues the messages, all in one
 // transaction. shown is what the marketer saw: if the audience moved too far
-// from it, nothing is queued and the campaign stays a draft. It is idempotent: the row lock serializes concurrent approvals,
-// and repeating the approval of the same version reports success without queuing
+// from it, nothing is queued and the campaign stays a draft.
+//
+// It is idempotent: the row lock serializes concurrent approvals, and repeating the approval of the same version reports success without queuing
 // anything again. The unique key on messages is the backstop.
 func (s Store) Approve(ctx context.Context, id uuid.UUID, version int, shown Reach) error {
 	queued := map[string]int{}

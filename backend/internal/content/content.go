@@ -136,7 +136,68 @@ var (
 	numberRe = regexp.MustCompile(`\d+(?:[.,]\d+)*`)
 	// 5,000 and 5.000 mean 5000, but 5.5 stays 5.5
 	thousands = regexp.MustCompile(`[.,](\d{3})\b`)
+
+	percentSign   = regexp.MustCompile(`[%％]`)
+	percentBefore = regexp.MustCompile(`(?i)\byüzde\s*$`)
+	percentAfter  = regexp.MustCompile(`(?i)^\s*per\s?cent\b`)
 )
+
+// number is a number in a text and whether it is written as a percentage.
+type number struct {
+	text    string // as written
+	value   string // comparable: 5,000 is 5000 and 12,5 is 12.5
+	percent bool
+}
+
+// numbers finds the numbers of a text outside its links. A percentage is %30,
+// 30%, yüzde 30 or 30 percent, and both ends of a range such as %10-20.
+func numbers(text string) []number {
+	text = linkRe.ReplaceAllString(text, " ")
+	spans := numberRe.FindAllStringIndex(text, -1)
+	found := make([]number, len(spans))
+	for i, s := range spans {
+		n := text[s[0]:s[1]]
+		found[i] = number{
+			text:    n,
+			value:   strings.ReplaceAll(thousands.ReplaceAllString(n, "$1"), ",", "."),
+			percent: percentBefore.MatchString(text[:s[0]]) || percentAfter.MatchString(text[s[1]:]),
+		}
+	}
+	// Each sign belongs to one number: the one it touches, the following one
+	// first, so that 10 is the percentage in "30 %10".
+	for _, sign := range percentSign.FindAllStringIndex(text, -1) {
+		before, after := -1, -1
+		for i, s := range spans {
+			if s[1] <= sign[0] && strings.TrimSpace(text[s[1]:sign[0]]) == "" {
+				before = i
+			}
+			if s[0] >= sign[1] && strings.TrimSpace(text[sign[1]:s[0]]) == "" {
+				after = i
+			}
+		}
+		switch {
+		case after >= 0 && spans[after][0] == sign[1]:
+			found[after].percent = true
+		case before >= 0 && spans[before][1] == sign[0]:
+			found[before].percent = true
+		case after >= 0:
+			found[after].percent = true
+		case before >= 0:
+			found[before].percent = true
+		}
+	}
+	dash := func(i int) bool { // is number i joined to the next one by a dash?
+		between := strings.Trim(text[spans[i][1]:spans[i+1][0]], "%％")
+		return between == "-" || between == "–"
+	}
+	written := slices.Clone(found)
+	for i := 0; i+1 < len(found); i++ {
+		if dash(i) && (written[i].percent || written[i+1].percent) {
+			found[i].percent, found[i+1].percent = true, true
+		}
+	}
+	return found
+}
 
 // Links returns the links in a draft.
 func (d Draft) Links() []string {
@@ -145,13 +206,20 @@ func (d Draft) Links() []string {
 
 // Grounding compares generated copy with the brief (plus any links a person added). An invented link is the main
 // way an injected instruction could do harm, so it blocks approval; an invented
-// number (discount, date, price) is a warning the marketer has to see.
+// number (discount, date, price) is a warning the marketer has to see. A
+// percentage in the copy has to be a percentage in the brief: the 30 of "30
+// days" does not allow a 30% discount.
 func Grounding(brief string, addedLinks []string, d Draft, channels []string) []Issue {
 	issues := []Issue{}
-	known := map[string]bool{}
-	plain := func(n string) string { return thousands.ReplaceAllString(n, "$1") }
-	for _, n := range numberRe.FindAllString(brief, -1) {
-		known[plain(n)] = true
+	known, percentages := map[string]bool{}, map[string]bool{}
+	for _, l := range linkRe.FindAllString(brief, -1) {
+		for _, n := range numberRe.FindAllString(l, -1) {
+			known[n] = true
+		}
+	}
+	for _, n := range numbers(brief) {
+		known[n.value] = true
+		percentages[n.value] = percentages[n.value] || n.percent
 	}
 	sources := strings.ToLower(brief + "\n" + strings.Join(addedLinks, "\n"))
 	check := func(field, text string) {
@@ -160,9 +228,12 @@ func Grounding(brief string, addedLinks []string, d Draft, channels []string) []
 				issues = append(issues, Issue{field, i18n.New("Contains a link that is not in the brief: %s", l), true})
 			}
 		}
-		for _, n := range numberRe.FindAllString(linkRe.ReplaceAllString(text, ""), -1) {
-			if !known[plain(n)] {
-				issues = append(issues, Issue{field, i18n.New("Contains a number that is not in the brief: %s. Check that it is correct.", n), false})
+		for _, n := range numbers(text) {
+			switch {
+			case n.percent && !percentages[n.value]:
+				issues = append(issues, Issue{field, i18n.New("Contains a percentage that is not in the brief: %s%%. Check that it is correct.", n.text), false})
+			case !n.percent && !known[n.value]:
+				issues = append(issues, Issue{field, i18n.New("Contains a number that is not in the brief: %s. Check that it is correct.", n.text), false})
 			}
 		}
 	}

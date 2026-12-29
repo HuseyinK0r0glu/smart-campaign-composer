@@ -30,8 +30,8 @@ CI (`.github/workflows/ci.yml`) runs `make test`, and in a second job `docker co
 - `backend/internal/content`: personalization, channel limits, faithfulness to the brief
 - `backend/internal/llm`: the `Client` interface; `Claude` and `Mock`
 - `backend/internal/composer`: prompts, parsing of model output, repair
-- `backend/internal/campaign`: campaign storage, audience query, approval, consent
-- `backend/internal/delivery`: queue, rate limit, retry, worker
+- `backend/internal/campaign`: campaign storage, audience query, approval, scheduling, consent
+- `backend/internal/delivery`: start of scheduled campaigns, queue, rate limit, retry, worker
 - `backend/internal/httpapi`: HTTP, SSE, metrics; `contract.go` maps domain types to contract types
 - `backend/internal/eval`: cases (`cases.json`) and scoring
 - `web/src`: UI; API calls in `api.ts`, generated types in `contract.gen.ts`, texts in both languages in `i18n.ts`, visual rules in `DESIGN.md`
@@ -44,6 +44,7 @@ CI (`.github/workflows/ci.yml`) runs `make test`, and in a second job `docker co
 - `messages.id` is the idempotency key sent to the provider; it does not change on retry.
 - Do not remove `req.GetBody = nil` in `Provider.Send`. Without it Go resends a broken request by itself, bypassing the rate limit.
 - The worker's message updates carry the `lease` condition.
+- Starting and cancelling a scheduled campaign lock its row first and then check its status (`campaign/schedule.go`). Its audience is computed at the start, through the same `prepare` and `queue` as an approval.
 - Logs never contain names, addresses, phone numbers or message texts; log ids. `delivery/TestLogShowsDeliveryWithoutPersonalData` checks the worker.
 - If Claude fails, do not fall back to the mock; show the error.
 

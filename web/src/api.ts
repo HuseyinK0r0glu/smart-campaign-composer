@@ -26,7 +26,7 @@ export type Progress = Schemas['Progress']
 export type Message = Schemas['Message']
 
 /** In the order of how much they need the marketer. */
-export const campaignStatuses: CampaignStatus[] = ['needs_input', 'draft', 'failed', 'composing', 'sending', 'completed']
+export const campaignStatuses: CampaignStatus[] = ['needs_input', 'draft', 'failed', 'composing', 'scheduled', 'sending', 'completed']
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly issues?: Issue[], readonly reach?: Schemas['Reach']) {
@@ -60,8 +60,10 @@ export const api = {
   get: (id: string) => json<Campaign>('GET', `/api/campaigns/${id}`),
   edit: (id: string, version: number, channels: Channel[], texts: Text[]) =>
     json<Campaign>('PATCH', `/api/campaigns/${id}`, { version, channels, texts } satisfies Schemas['EditRequest']),
-  approve: (id: string, version: number, seen: Schemas['Reach']) =>
-    json<Campaign>('POST', `/api/campaigns/${id}/approve`, { version, ...seen } satisfies Schemas['ApproveRequest']),
+  /** Sends right away, or at a later time. seen is the recipient count on screen. */
+  approve: (id: string, version: number, seen: Schemas['Reach'], at?: Date) =>
+    json<Campaign>('POST', `/api/campaigns/${id}/approve`, { version, ...seen, ...(at && { scheduled_at: at.toISOString() }) } satisfies Schemas['ApproveRequest']),
+  cancel: (id: string, version: number) => json<Campaign>('POST', `/api/campaigns/${id}/cancel`, { version } satisfies Schemas['CancelRequest']),
   messages: (id: string, status: string, page: number) =>
     json<Message[]>('GET', `/api/campaigns/${id}/messages?status=${status}&page=${page}`),
   setConsent: (userId: number, channel: Channel, granted: boolean) =>

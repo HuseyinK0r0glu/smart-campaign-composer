@@ -21,7 +21,7 @@ func toCampaign(c campaign.Campaign, lang string) contract.Campaign {
 	out := contract.Campaign{
 		Id: c.ID, Brief: c.Brief, Status: c.Status, Llm: c.LLM, Message: c.Message, Channels: toChannels(c.Channels),
 		LanguageMode: c.LanguageMode, Texts: toTexts(c.Texts),
-		Version: c.Version, CreatedAt: c.CreatedAt, ApprovedAt: c.ApprovedAt, CompletedAt: c.CompletedAt,
+		Version: c.Version, CreatedAt: c.CreatedAt, ApprovedAt: c.ApprovedAt, ScheduledAt: c.ScheduledAt, StartProblem: c.StartProblem, CompletedAt: c.CompletedAt,
 		RuleText: contract.RuleText{}, Issues: []contract.Issue{},
 	}
 	if c.Analysis != nil && c.Analysis.OK() {

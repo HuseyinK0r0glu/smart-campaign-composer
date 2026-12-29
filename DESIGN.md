@@ -20,6 +20,6 @@ Fonts and colours were read from the loaded page of insiderone.com (computed sty
 - Content sits on the sand ground in light panels with a 22 px radius. Icons are line icons on a 24 px grid, from `Icon.tsx`.
 - Dark surfaces mark the point of no return: the approval bar and the delivery panel.
 - Mint means "sent", and only on dark backgrounds. Its counterpart on light ones is `#17A684`.
-- A campaign status is a pill with an icon and its name: mint = completed, amber = needs input, coral = awaiting approval, dark = sending, sand = preparing, red outline = could not prepare. Status is never shown by colour alone.
+- A campaign status is a pill with an icon and its name: mint = completed, amber = needs input, coral = awaiting approval, dark outline = scheduled, dark = sending, sand = preparing, red outline = could not prepare. Status is never shown by colour alone.
 - Motion only communicates state and is turned off by `prefers-reduced-motion`.
 - Fonts come from an npm package; there are no external requests.

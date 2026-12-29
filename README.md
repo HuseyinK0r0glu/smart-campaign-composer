@@ -72,6 +72,10 @@ Main scenarios:
 | 10 approvals at the same time | `campaign/TestConcurrentApprovalsQueueOnce` |
 | Anything outside the rule language is rejected | `segment/TestParseRejectsAnythingOutsideTheLanguage` |
 | Interface and copy languages are independent | `httpapi/TestLanguages` |
+| Cancelling and starting at the same moment: one winner | `campaign/TestCancelAndStartHaveOneWinner` |
+| Several workers start a scheduled campaign once | `campaign/TestManyWorkersStartOnce`, `delivery/TestScheduledCampaignIsSentOnceByManyWorkers` |
+| A worker that dies while starting a campaign | `campaign/TestCrashWhileStarting` |
+| A scheduled audience is the one of the sending time | `campaign/TestScheduledAudienceIsComputedAtTheStart` |
 | Each recipient gets their own language, name fallback and city spelling | `httpapi/TestEachRecipientsLanguage` |
 | Every needed version is checked, a version nobody gets does not block | `campaign/TestOnlyNeededVersionsBlockApproval` |
 | A database from before this feature keeps its campaigns | `campaign/TestMigrationFromTheFirstVersion` |
@@ -91,7 +95,7 @@ browser ── web (nginx, React) ── api ──┬── Claude or mock LLM
 
 1. **Brief → audience.** The model produces a rule (JSON). The backend validates it, turns it into parameterized SQL and counts people according to their consent.
 2. **Audience → copy.** The texts, one or one per language, are streamed and checked against the limits and the brief. If there is a problem, the model gets one chance to fix it.
-3. **Approval.** The marketer edits, then approves the version and the audience on screen; if the audience has moved by more than a few people, the screen shows the new numbers and asks again. Recipients and personalized texts are queued in a single transaction.
+3. **Approval.** The marketer edits, then approves the version and the audience on screen, to be sent now or at a later time; if the audience has moved by more than a few people, the screen shows the new numbers and asks again. Recipients and personalized texts are queued in a single transaction: at approval, or by a worker when the time comes. Until then a scheduled campaign can be cancelled, which makes it a draft again.
 4. **Delivery.** Workers send under a shared rate limit and handle errors, 429s and dropped connections.
 5. **Tracking.** Status streams to the screen over SSE. Withdrawing consent in the recipient table lets you try that behaviour.
 
@@ -178,7 +182,10 @@ A pass means the right decision, exactly the expected users, channels and langua
 - The copy languages the app knows are English and Turkish. The real model can write in another language if the brief asks, but a missing name is then filled with the English "valued customer".
 - Text written by the AI (its questions and notes) stays in the language it was written in when the switch is used.
 - The audience rule cannot be edited directly in the UI; the brief is changed and prepared again, which creates a new campaign.
-- A send that has started cannot be stopped.
+- A send that has started cannot be stopped. A scheduled one can be cancelled until it starts.
+- The audience of a scheduled campaign is computed when it starts, so the number of messages can differ from the one shown at approval, without an upper limit. If nobody is left, or a text breaks a rule for the new audience, nothing is sent and the campaign goes back to draft with the reason; the marketer sees this in the app only, there is no notification.
+- A scheduled campaign starts within about a second of its time. If no worker is running then, it starts late, when one is back, however late that is.
+- The sending time is entered in the browser's time zone. The recipients' time zones are not known.
 - There is no authentication, authorization or request quota. The port is published on `127.0.0.1` only.
 - "Once" applies within a campaign. If the same content is approved in two campaigns it goes out twice; there is no frequency cap.
 - The mock provider keeps accepted keys in memory. If it restarts during a send, its duplicate protection is reset.
@@ -186,4 +193,4 @@ A pass means the right decision, exactly the expected users, channels and langua
 - Seed dates are relative to the first start. Weeks later the "last 30 days" audiences shrink; `make reset` renews them.
 - UI tests run on jsdom. Browser checks were done by hand during development and are not part of `make test` or CI.
 - CI runs on the mock LLM only and does not block a merge by itself; that needs branch protection in the repository settings.
-- Of the bonus items, scheduling and A/B were not done; content by each recipient's language and CI were.
+- Of the bonus items, A/B was not done; scheduling, content by each recipient's language and CI were.

@@ -61,7 +61,7 @@ func (a API) load(ctx context.Context, id uuid.UUID, lang string) (contract.Camp
 	if c.Status == campaign.Failed && c.Message == "" { // its API instance went away
 		d.Message = i18n.New("Preparation was interrupted, try again.").In(lang)
 	}
-	if c.Status == campaign.Draft && d.Analysis != nil {
+	if (c.Status == campaign.Draft || c.Status == campaign.Scheduled) && d.Analysis != nil {
 		aud, err := a.Store.Audience(ctx, c.Analysis.Rule, c.Plan())
 		if err != nil {
 			return d, err
@@ -211,7 +211,27 @@ func (a API) ApproveCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUI
 		fail(w, r, http.StatusUnprocessableEntity, i18n.New("Say how many recipients you saw for each channel."))
 		return
 	}
-	if err := a.Store.Approve(r.Context(), id, in.Version, campaign.Reach{SMS: *in.Sms, Email: *in.Email}); err != nil {
+	shown := campaign.Reach{SMS: *in.Sms, Email: *in.Email}
+	var err error
+	if in.ScheduledAt == nil {
+		err = a.Store.Approve(r.Context(), id, in.Version, shown)
+	} else {
+		err = a.Store.Schedule(r.Context(), id, in.Version, shown, *in.ScheduledAt)
+	}
+	if err != nil {
+		respond(w, r, nil, err)
+		return
+	}
+	d, err := a.load(r.Context(), id, language(r))
+	respond(w, r, d, err)
+}
+
+func (a API) CancelCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	var in contract.CancelRequest
+	if !read(w, r, &in) {
+		return
+	}
+	if err := a.Store.Cancel(r.Context(), id, in.Version); err != nil {
 		respond(w, r, nil, err)
 		return
 	}
@@ -360,9 +380,9 @@ func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 		reply(w, 200, v)
 	case errors.Is(err, campaign.ErrNotFound):
 		fail(w, r, http.StatusNotFound, i18n.New("Not found."))
-	case errors.Is(err, campaign.ErrVersion), errors.Is(err, campaign.ErrState):
+	case errors.Is(err, campaign.ErrVersion), errors.Is(err, campaign.ErrState), errors.Is(err, campaign.ErrStarted):
 		fail(w, r, http.StatusConflict, err)
-	case errors.Is(err, campaign.ErrNobody), errors.Is(err, campaign.ErrTexts):
+	case errors.Is(err, campaign.ErrNobody), errors.Is(err, campaign.ErrTexts), errors.Is(err, campaign.ErrPast), errors.Is(err, campaign.ErrFar):
 		fail(w, r, http.StatusUnprocessableEntity, err)
 	case errors.As(err, &audience):
 		reply(w, http.StatusConflict, contract.Error{Error: i18n.Text(err, language(r)), Reach: &contract.Reach{Sms: audience.Now.SMS, Email: audience.Now.Email}})

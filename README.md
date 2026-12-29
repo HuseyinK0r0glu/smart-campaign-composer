@@ -58,6 +58,8 @@ It uses a separate login folder, so another account in Claude Code is not touche
 
 The first `make test` downloads and compiles dependencies, which can take a few minutes.
 
+GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs two jobs side by side on every pull request and every push to `main`: `make test`, and `docker compose up` without a `.env` or an API key, followed by [`scripts/check-app.sh`](scripts/check-app.sh), which checks `/readyz` and the web page. If the second job fails, it prints the container logs.
+
 Main scenarios:
 
 | Topic | Test |
@@ -175,5 +177,6 @@ A pass means the right decision, exactly the expected users, channels and langua
 - The mock provider keeps accepted keys in memory. If it restarts during a send, its duplicate protection is reset.
 - Approval loads all recipients into memory. That is fine for tens of thousands of people; millions would need batching.
 - Seed dates are relative to the first start. Weeks later the "last 30 days" audiences shrink; `make reset` renews them.
-- UI tests run on jsdom. Browser checks were done by hand during development and are not part of `make test`.
-- The bonus items (scheduling, A/B, content by each recipient's language, CI) were not done.
+- UI tests run on jsdom. Browser checks were done by hand during development and are not part of `make test` or CI.
+- CI runs on the mock LLM only and does not block a merge by itself; that needs branch protection in the repository settings.
+- The bonus items (scheduling, A/B, content by each recipient's language) were not done; CI was.

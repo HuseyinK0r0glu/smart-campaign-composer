@@ -64,7 +64,7 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **Approval applies to the version that was seen.** The request carries a version number; if the content changed in between, the answer is 409. A row lock serializes concurrent approvals, and a second approval of the same version succeeds without adding anything. `UNIQUE (campaign_id, user_id, channel)` is the last safeguard.
 
-**The audience is computed and frozen at approval.** The number on screen and the number sent can differ by a few people if a new purchase comes in between. I preferred the up-to-date one.
+**The audience is computed and frozen at approval, and has to match what was seen.** The number on screen and the number sent can differ by a few people if a new purchase comes in between, and I preferred the up-to-date one. A few means up to 5 recipients per channel, or 1% if that is more. Beyond that, up or down, nothing is queued: the screen shows the new numbers and asks again. The approval carries the numbers the screen showed. Limits: it compares counts and not people, and in a very small audience 5 is a large share. Rejected: asking again on any change, which a busy shop would trigger all the time.
 
 ## Delivery
 

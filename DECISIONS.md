@@ -70,7 +70,7 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **The guarantee: requested at least once, delivered at most once.** Sending exactly once over a network is impossible. The message id is the idempotency key and is the same on every attempt. If the connection drops after the provider accepted but before it answered, the message is marked ambiguous and asked again with the same key. When attempts run out, the provider is queried for the status. If that also gets no answer, the result is "Unknown", not "Failed", because a wrong "failed" leads to a second, manual send. The query and the write of the result have separate time limits, so a provider that does not answer cannot keep the result from being stored. This guarantee depends on the provider supporting idempotency keys.
 
-**Timed ownership (lease).** A worker takes a message for 30 seconds with `SKIP LOCKED`. If it dies, another worker takes over. An old worker that wakes up late has lost ownership and can neither send nor change the status.
+**Timed ownership (lease).** A worker takes a message for 30 seconds with `SKIP LOCKED`. If it dies, another worker takes over. An old worker that wakes up late has lost ownership and can neither send nor change the status. A worker that waits through a pause renews its lease before it waits again, so a live worker does not lose its message.
 
 **90 slots per second, not 100.** Slots are handed out on the database clock and can be used at most 100 ms late. In any 1-second window at most 1.1 × 90 + 1 = 100 requests can leave. With 100 slots, a single delay would exceed the limit. The cost is about 10% of capacity.
 

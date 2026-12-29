@@ -15,7 +15,6 @@ import (
 
 	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/composer"
-	"campaign-composer/internal/content"
 	"campaign-composer/internal/contract"
 	"campaign-composer/internal/db"
 	"campaign-composer/internal/db/dbtest"
@@ -24,6 +23,7 @@ import (
 	"campaign-composer/internal/llm"
 	"campaign-composer/internal/mockprovider"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -137,9 +137,9 @@ func TestWholeFlow(t *testing.T) {
 	}
 	path := "/api/campaigns/" + d.Id.String()
 
-	d.Content.SmsBody = "Hello {{first_name}}, 30% off is waiting for you!"
+	d.Texts[0].Content.SmsBody = "Hello {{first_name}}, 30% off is waiting for you!"
 	var edited contract.Campaign
-	if code := c.do("PATCH", path, map[string]any{"version": d.Version, "channels": d.Channels, "content": d.Content}, &edited); code != 200 {
+	if code := c.do("PATCH", path, map[string]any{"version": d.Version, "channels": d.Channels, "texts": d.Texts}, &edited); code != 200 {
 		t.Fatal(code)
 	}
 	if code := c.do("POST", path+"/approve", map[string]int{"version": d.Version}, nil); code != 409 {
@@ -234,7 +234,9 @@ func TestBadRequests(t *testing.T) {
 		"bad page":         {"GET", "/api/campaigns?page=x", nil, 400},
 		"bad user":         {"PUT", "/api/users/x/consent", m{"channel": "sms", "granted": true}, 404},
 		"unknown id":       {"GET", "/api/campaigns/00000000-0000-0000-0000-000000000000", nil, 404},
-		"no channels":      {"PATCH", camp, m{"version": 1, "channels": []string{"fax"}, "content": content.Draft{}}, 422},
+		"no channels":      {"PATCH", camp, m{"version": 1, "channels": []string{"fax"}, "texts": []contract.Text{}}, 422},
+		"missing version":  {"PATCH", camp, m{"version": 1, "channels": []string{"sms"}, "texts": sms("tr", "Selam")}, 422},
+		"language mode":    {"POST", "/api/campaigns", m{"brief": example, "language_mode": "all"}, 422},
 		"consent channel":  {"PUT", user, m{"channel": "fax", "granted": true}, 422},
 		"consent no value": {"PUT", user, m{"channel": "sms"}, 422},
 		"unknown user":     {"PUT", "/api/users/999999/consent", m{"channel": "sms", "granted": true}, 404},
@@ -251,6 +253,10 @@ func TestBadRequests(t *testing.T) {
 	}
 }
 
+func sms(lang, body string) []contract.Text {
+	return []contract.Text{{Language: contract.CopyLanguage(lang), Content: contract.Content{SmsBody: body}}}
+}
+
 // The interface language and the language of the copy are independent.
 func TestLanguages(t *testing.T) {
 	pool := dbtest.New(t)
@@ -259,8 +265,8 @@ func TestLanguages(t *testing.T) {
 	c.lang = "tr-TR,tr;q=0.9"
 
 	d, _ := c.compose("Tell users in Istanbul about our 30% discount")
-	if d.RuleText[0][0] != "şehri İstanbul olan" || !strings.HasPrefix(d.Content.SmsBody, "Hi ") || d.Audience.Longest.FirstName != "valued customer" {
-		t.Fatalf("%v %+v %+v", d.RuleText, d.Content, d.Audience)
+	if d.RuleText[0][0] != "şehri İstanbul olan" || !strings.HasPrefix(d.Texts[0].Content.SmsBody, "Hi ") || d.Audience.Groups[0].Longest.FirstName != "valued customer" {
+		t.Fatalf("%v %+v %+v", d.RuleText, d.Texts, d.Audience)
 	}
 	var body map[string]any
 	if code := c.do("POST", "/api/campaigns", map[string]string{"brief": "x"}, &body); code != 422 || body["error"] != "Brief 10 ile 1000 karakter arasında olmalı." {
@@ -269,22 +275,67 @@ func TestLanguages(t *testing.T) {
 
 	c.lang = "en"
 	d, _ = c.compose("İstanbul'daki kullanıcılara %30 indirim haberi ver")
-	if d.RuleText[0][0] != "lives in Istanbul" || !strings.HasPrefix(d.Content.SmsBody, "Merhaba ") {
-		t.Fatalf("%v %+v", d.RuleText, d.Content)
+	if d.RuleText[0][0] != "lives in Istanbul" || !strings.HasPrefix(d.Texts[0].Content.SmsBody, "Merhaba ") {
+		t.Fatalf("%v %+v", d.RuleText, d.Texts)
 	}
 	path := "/api/campaigns/" + d.Id.String()
 	c.lang = "tr"
 	var edited contract.Campaign
-	c.do("PATCH", path, map[string]any{"version": 1, "channels": []string{"sms"}, "content": content.Draft{SMSBody: "{{first_name}} {{city}} {{x}}"}}, &edited)
+	c.do("PATCH", path, map[string]any{"version": 1, "channels": []string{"sms"}, "texts": sms("tr", "{{first_name}} {{city}} {{x}}")}, &edited)
 	if len(edited.Issues) != 1 || !strings.Contains(edited.Issues[0].Message, "tanınmıyor") {
 		t.Fatalf("%+v", edited.Issues)
 	}
-	c.do("PATCH", path, map[string]any{"version": 2, "channels": []string{"sms"}, "content": content.Draft{SMSBody: "{{first_name}} {{city}}"}}, nil)
+	c.do("PATCH", path, map[string]any{"version": 2, "channels": []string{"sms"}, "texts": sms("tr", "{{first_name}} {{city}}")}, nil)
 	if code := c.do("POST", path+"/approve", map[string]int{"version": 3}, nil); code != 200 {
 		t.Fatal(code)
 	}
 	var text string
 	if err := pool.QueryRow(context.Background(), "SELECT body FROM messages").Scan(&text); err != nil || text != "değerli müşterimiz İstanbul" {
 		t.Fatal(text, err)
+	}
+}
+
+// With one text per recipient language:
+// the interface, the brief and each recipient have a language of their own.
+func TestEachRecipientsLanguage(t *testing.T) {
+	pool := dbtest.New(t)
+	dbtest.User(t, pool, "", "Istanbul", true, false) // Turkish is the default
+	en := dbtest.User(t, pool, "", "Istanbul", true, false)
+	if _, err := pool.Exec(context.Background(), "UPDATE users SET preferred_language = 'en' WHERE id = $1", en); err != nil {
+		t.Fatal(err)
+	}
+	c := start(t, pool, llm.Mock{})
+	c.lang = "tr"
+	ev := c.events("POST", "/api/campaigns", map[string]string{"brief": "Tell users in Istanbul about our 30% discount", "language_mode": "recipient"})
+	streamed := map[string]string{}
+	for _, e := range ev {
+		var d contract.DeltaEvent
+		if e.name == "delta" && json.Unmarshal([]byte(e.data), &d) == nil {
+			streamed[string(d.Language)] += d.Text
+		}
+	}
+	if !strings.Contains(streamed["en"], "Hi ") || !strings.Contains(streamed["tr"], "Merhaba ") {
+		t.Fatalf("%q", streamed)
+	}
+	var d contract.Campaign
+	if err := json.Unmarshal([]byte(ev[len(ev)-1].data), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.RuleText[0][0] != "şehri İstanbul olan" || len(d.Texts) != 2 || d.Texts[0].Language != "en" || d.Audience.Groups[1].Sms != 1 {
+		t.Fatalf("%+v", d)
+	}
+	path := "/api/campaigns/" + d.Id.String()
+	d.Texts[0].Content.SmsBody = "Dear {{first_name}} in {{city}}"
+	d.Texts[1].Content.SmsBody = "Sayın {{first_name}}, {{city}}"
+	if code := c.do("PATCH", path, map[string]any{"version": 1, "channels": []string{"sms"}, "texts": d.Texts}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	if code := c.do("POST", path+"/approve", map[string]int{"version": 2}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	rows, _ := pool.Query(context.Background(), "SELECT language || ': ' || body FROM messages ORDER BY user_id")
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, " | ") != "tr: Sayın değerli müşterimiz, İstanbul | en: Dear valued customer in Istanbul" {
+		t.Fatal(got, err)
 	}
 }

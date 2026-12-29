@@ -32,7 +32,7 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 		dbtest.User(t, pool, fmt.Sprintf("Ali%d", i), "Izmir", true, true)
 	}
 	s := campaign.Store{DB: pool}
-	id, err := s.Create(bg, "test brief", "mock")
+	id, err := s.Create(bg, campaign.New{Brief: "test brief", LLM: "mock"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 		t.Fatal(err)
 	}
 	if err := s.SaveDraft(bg, id, composer.Analysis{Decision: "ok", Rule: rule, Channels: channels},
-		content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}); err != nil {
+		[]content.Text{{Key: content.Key{Language: "en"}, Draft: content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Approve(bg, id, 1); err != nil {

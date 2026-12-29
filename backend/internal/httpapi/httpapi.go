@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,13 +62,13 @@ func (a API) load(ctx context.Context, id uuid.UUID, lang string) (contract.Camp
 		d.Message = i18n.New("Preparation was interrupted, try again.").In(lang)
 	}
 	if c.Status == campaign.Draft && d.Analysis != nil {
-		aud, err := a.Store.Audience(ctx, c.Analysis.Rule, c.Language())
+		aud, err := a.Store.Audience(ctx, c.Analysis.Rule, c.Plan())
 		if err != nil {
 			return d, err
 		}
 		shown := toAudience(aud)
 		d.Audience = &shown
-		d.Issues = toIssues(c.Issues(aud.Longest), lang)
+		d.Issues = toIssues(c.Issues(aud.Groups), lang)
 	}
 	return d, nil
 }
@@ -103,22 +104,27 @@ func (a API) CreateCampaign(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, err)
 		return
 	}
+	if in.LanguageMode != nil && !in.LanguageMode.Valid() {
+		fail(w, r, http.StatusUnprocessableEntity, i18n.New("language_mode must be single or recipient."))
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), composeBudget)
 	defer cancel()
 	lang := language(r)
-	id, err := a.Store.Create(ctx, brief, a.Composer.LLM.Name())
+	asked := campaign.New{Brief: brief, LLM: a.Composer.LLM.Name(), LanguageMode: cmp.Or(value(in.LanguageMode), contract.LanguageModeSingle)}
+	id, err := a.Store.Create(ctx, asked)
 	if err != nil {
 		respond(w, r, nil, err)
 		return
 	}
 	start := time.Now()
 	ctx = logging.With(ctx, slog.String("campaign", id.String()))
-	slog.InfoContext(ctx, "brief received", "characters", utf8.RuneCountInString(brief), "interface", lang)
+	slog.InfoContext(ctx, "brief received", "characters", utf8.RuneCountInString(brief), "interface", lang, "language_mode", asked.LanguageMode)
 	s := newStream(w)
 	defer s.close()
 	s.send("campaign", contract.CreatedEvent{Id: id})
 
-	status, message, analysis, err := a.runCompose(ctx, id, brief, lang, s)
+	status, message, analysis, err := a.runCompose(ctx, id, asked, lang, s)
 	if err != nil {
 		slog.ErrorContext(ctx, "compose", "err", err, "cause", errors.Unwrap(err))
 		status, message = campaign.Failed, publicError(err, lang)
@@ -139,21 +145,21 @@ func (a API) CreateCampaign(w http.ResponseWriter, r *http.Request) {
 	s.send("done", d)
 }
 
-func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s *stream) (status contract.CampaignStatus, message string, an *composer.Analysis, err error) {
-	analysis, err := a.Composer.Analyze(ctx, brief, lang)
+func (a API) runCompose(ctx context.Context, id uuid.UUID, asked campaign.New, lang string, s *stream) (status contract.CampaignStatus, message string, an *composer.Analysis, err error) {
+	analysis, err := a.Composer.Analyze(ctx, asked.Brief, lang)
 	if err != nil {
 		return "", "", nil, err
 	}
 	if !analysis.OK() {
 		return campaign.NeedsInput, analysis.Message, &analysis, nil
 	}
-	audience, err := a.Store.Audience(ctx, analysis.Rule, analysis.Language)
+	audience, err := a.Store.Audience(ctx, analysis.Rule, campaign.Plan{Mode: asked.LanguageMode, Language: analysis.Language})
 	if err != nil {
 		return "", "", &analysis, err
 	}
 	slog.InfoContext(ctx, "audience found", "matched", audience.Matched, "sms_consent", audience.SMS, "email_consent", audience.Email,
 		"no_consent", audience.None, "channels", analysis.Channels, "copy_language", analysis.Language)
-	s.send("audience", contract.AudienceEvent{Analysis: toAnalysis(analysis), RuleText: analysis.Rule.Describe(lang), Audience: toAudience(audience)})
+	s.send("audience", contract.AudienceEvent{Analysis: toAnalysis(analysis), RuleText: analysis.Rule.Describe(lang), Audience: toAudience(audience), LanguageMode: asked.LanguageMode})
 	if audience.Matched == audience.None {
 		msg := i18n.New("No users match these criteria. Try a longer time window or remove a criterion.")
 		if audience.Matched > 0 {
@@ -161,16 +167,16 @@ func (a API) runCompose(ctx context.Context, id uuid.UUID, brief, lang string, s
 		}
 		return campaign.NeedsInput, msg.In(lang), &analysis, nil
 	}
-	draft, _, err := a.Composer.Write(ctx, brief, analysis, audience.Longest, composer.Sink{
-		Delta: func(field, text string) {
-			s.send("delta", contract.DeltaEvent{Field: contract.ContentField(field), Text: text})
+	texts, _, err := a.Composer.Write(ctx, asked.Brief, analysis, campaign.AllTargets(audience.Groups, analysis.Channels), composer.Sink{
+		Delta: func(k content.Key, field, text string) {
+			s.send("delta", contract.DeltaEvent{Language: contract.CopyLanguage(k.Language), Field: contract.ContentField(field), Text: text})
 		},
 		Reset: func() { s.send("reset", struct{}{}) },
 	})
 	if err != nil {
 		return "", "", &analysis, err
 	}
-	return campaign.Draft, "", &analysis, a.Store.SaveDraft(ctx, id, analysis, draft)
+	return campaign.Draft, "", &analysis, a.Store.SaveDraft(ctx, id, analysis, texts)
 }
 
 func (a API) EditCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
@@ -188,7 +194,7 @@ func (a API) EditCampaign(w http.ResponseWriter, r *http.Request, id uuid.UUID) 
 		fail(w, r, http.StatusUnprocessableEntity, i18n.New("Select at least one channel."))
 		return
 	}
-	if _, err := a.Store.Edit(r.Context(), id, in.Version, channels, fromContent(in.Content)); err != nil {
+	if _, err := a.Store.Edit(r.Context(), id, in.Version, channels, fromTexts(in.Texts)); err != nil {
 		respond(w, r, nil, err)
 		return
 	}
@@ -351,7 +357,7 @@ func respond(w http.ResponseWriter, r *http.Request, v any, err error) {
 		fail(w, r, http.StatusNotFound, i18n.New("Not found."))
 	case errors.Is(err, campaign.ErrVersion), errors.Is(err, campaign.ErrState):
 		fail(w, r, http.StatusConflict, err)
-	case errors.Is(err, campaign.ErrNobody):
+	case errors.Is(err, campaign.ErrNobody), errors.Is(err, campaign.ErrTexts):
 		fail(w, r, http.StatusUnprocessableEntity, err)
 	case errors.As(err, &invalid):
 		reply(w, http.StatusUnprocessableEntity, contract.Error{Error: i18n.Text(err, language(r)), Issues: new(toIssues(invalid.Issues, language(r)))})

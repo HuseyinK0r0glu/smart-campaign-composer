@@ -197,3 +197,31 @@ func TestEveryVersionIsChecked(t *testing.T) {
 		t.Errorf("want ErrInvalidOutput, got %v", err)
 	}
 }
+
+func TestWriteTwoVariants(t *testing.T) {
+	sides := []content.Target{english[0], english[0]}
+	sides[0].Variant, sides[1].Variant = "a", "b"
+	out := func(b string) string {
+		j, _ := json.Marshal(map[string]string{
+			"a_en_sms_body": "Hi", "a_en_email_subject": "Subject", "a_en_email_body": "Hello",
+			"b_en_sms_body": b, "b_en_email_subject": "Other", "b_en_email_body": "Hello",
+		})
+		return string(j)
+	}
+	s := &scripted{outputs: []string{out("Hi"), out("Your cart misses you")}}
+	texts, is, err := Composer{s}.Write(context.Background(), "30% off", Analysis{Channels: content.Channels, Language: "en"}, sides, Sink{func(content.Key, string, string) {}, func() {}})
+	if err != nil || len(is) != 0 || texts[1].Variant != "b" || texts[1].SMSBody != "Your cart misses you" {
+		t.Fatal(texts, is, err)
+	}
+	if !strings.Contains(s.prompts[1], "b_en_sms_body: Variants A and B are the same") {
+		t.Errorf("equal variants must be repaired:\n%s", s.prompts[1])
+	}
+	// The marketer may still send equal ones; it is a warning.
+	s = &scripted{outputs: []string{out("Hi"), out("Hi")}}
+	if _, is, err = (Composer{s}).Write(context.Background(), "30% off", Analysis{Channels: content.Channels}, sides, Sink{func(content.Key, string, string) {}, func() {}}); err != nil || len(is) != 1 || content.Blocking(is) {
+		t.Fatal(is, err)
+	}
+	if one := contentSystem(english); one != contentSystemSingle || strings.Contains(one, "A/B") {
+		t.Error("a single text must keep its instructions")
+	}
+}

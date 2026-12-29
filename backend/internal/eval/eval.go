@@ -22,6 +22,7 @@ import (
 	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/segment"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -38,7 +39,8 @@ type Case struct {
 	Language     string         `json:"language"`      // of the copy; default "en"
 	MustContain  string         `json:"must_contain"`  // must appear in every used channel
 	EachLanguage bool           `json:"each_language"` // write to each recipient in their own language
-	BeyondMock   bool           `json:"beyond_mock"`   // the mock LLM is not expected to manage this one
+	ABTest       bool           `json:"ab_test"`
+	BeyondMock   bool           `json:"beyond_mock"` // the mock LLM is not expected to manage this one
 }
 
 type segmentGroup []segment.Condition
@@ -124,6 +126,9 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 	if tc.EachLanguage {
 		plan.Mode = contract.LanguageModeRecipient
 	}
+	if tc.ABTest {
+		plan.Test = uuid.New()
+	}
 	var targets []content.Target
 	for _, k := range plan.Keys() {
 		targets = append(targets, content.Target{Key: k, Channels: a.Channels,
@@ -135,7 +140,7 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 		return r
 	}
 	for _, i := range issues {
-		problem("content (%s): %v", i.Language, i.Message)
+		problem("content (%s): %v", i.Prefix(), i.Message)
 	}
 	for _, d := range written {
 		texts := map[string]string{content.SMS: d.SMSBody, content.Email: d.EmailSubject + "\n" + d.EmailBody}

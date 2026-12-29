@@ -201,12 +201,12 @@ func Check(brief string, addedLinks []string, texts []content.Text, targets []co
 			issues = append(issues, is)
 		}
 	}
-	return issues
+	return append(issues, content.SameVariants(texts, targets)...)
 }
 
 // The model writes all texts into one flat object, which can be streamed field
 // by field. With a single text the fields have their plain names; with several,
-// each name starts with the text it belongs to, as in tr_sms_body.
+// each name starts with the text it belongs to, as in tr_sms_body or b_tr_sms_body.
 type outputField struct {
 	key  content.Key
 	name string

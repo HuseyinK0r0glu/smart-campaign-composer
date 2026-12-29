@@ -6,6 +6,9 @@ var turkish = map[string]string{
 	"the campaign changed while you were viewing it, refresh the page and check the latest version": "kampanya sen bakarken değişti, sayfayı yenileyip son halini kontrol et",
 	"the campaign is not in the right state for this action":                                        "kampanya bu işlem için uygun durumda değil",
 	"nobody in this audience has consented to the selected channels":                                "bu kitlede seçili kanallardan izin veren kimse yok",
+	"sending has already started, it can no longer be cancelled":                                    "gönderim başladı, artık iptal edilemez",
+	"choose a sending time in the future":                                                           "gelecekte bir gönderim zamanı seç",
+	"the sending time can be at most a year away":                                                   "gönderim zamanı en fazla bir yıl sonrası olabilir",
 	"every version of the copy has to be sent back":                                                 "metnin bütün sürümleri geri gönderilmeli",
 	"the content is not ready for approval":                                                         "içerik onaya hazır değil",
 

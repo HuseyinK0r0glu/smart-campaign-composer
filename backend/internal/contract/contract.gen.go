@@ -46,6 +46,7 @@ const (
 	CampaignStatusDraft      CampaignStatus = "draft"
 	CampaignStatusFailed     CampaignStatus = "failed"
 	CampaignStatusNeedsInput CampaignStatus = "needs_input"
+	CampaignStatusScheduled  CampaignStatus = "scheduled"
 	CampaignStatusSending    CampaignStatus = "sending"
 )
 
@@ -61,6 +62,8 @@ func (e CampaignStatus) Valid() bool {
 	case CampaignStatusFailed:
 		return true
 	case CampaignStatusNeedsInput:
+		return true
+	case CampaignStatusScheduled:
 		return true
 	case CampaignStatusSending:
 		return true
@@ -192,6 +195,24 @@ func (e SortOrder) Valid() bool {
 	}
 }
 
+// Defines values for StartProblem.
+const (
+	StartProblemContent StartProblem = "content"
+	StartProblemNobody  StartProblem = "nobody"
+)
+
+// Valid indicates whether the value is a known member of the StartProblem enum.
+func (e StartProblem) Valid() bool {
+	switch e {
+	case StartProblemContent:
+		return true
+	case StartProblemNobody:
+		return true
+	default:
+		return false
+	}
+}
+
 // Analysis How the AI read the brief. The rule itself is shown as rule_text.
 type Analysis struct {
 	Channels []Channel    `json:"channels"`
@@ -201,7 +222,9 @@ type Analysis struct {
 
 // ApproveRequest defines model for ApproveRequest.
 type ApproveRequest struct {
-	Version int `json:"version"`
+	// ScheduledAt A time in the future with its UTC offset; send right away when missing
+	ScheduledAt *time.Time `json:"scheduled_at"`
+	Version     int        `json:"version"`
 }
 
 // Audience Who the rule reaches right now.
@@ -253,7 +276,7 @@ type Campaign struct {
 	Analysis   *Analysis  `json:"analysis"`
 	ApprovedAt *time.Time `json:"approved_at"`
 
-	// Audience Only for a draft
+	// Audience Only for a draft or a scheduled campaign
 	Audience    *Audience          `json:"audience"`
 	Brief       string             `json:"brief"`
 	Channels    []Channel          `json:"channels"`
@@ -270,8 +293,12 @@ type Campaign struct {
 	Message string `json:"message"`
 
 	// RuleText The audience rule in words; an OR of groups of AND conditions.
-	RuleText RuleText       `json:"rule_text"`
-	Status   CampaignStatus `json:"status"`
+	RuleText RuleText `json:"rule_text"`
+
+	// ScheduledAt When sending was asked to start; null for right away
+	ScheduledAt  *time.Time     `json:"scheduled_at"`
+	StartProblem *StartProblem  `json:"start_problem"`
+	Status       CampaignStatus `json:"status"`
 
 	// Texts Empty until the copy is written
 	Texts   []Text `json:"texts"`
@@ -295,14 +322,20 @@ type CampaignStatus string
 
 // CampaignSummary defines model for CampaignSummary.
 type CampaignSummary struct {
-	Brief     string             `json:"brief"`
-	CreatedAt time.Time          `json:"created_at"`
-	Id        openapi_types.UUID `json:"id"`
-	Sent      int                `json:"sent"`
-	Status    CampaignStatus     `json:"status"`
+	Brief       string             `json:"brief"`
+	CreatedAt   time.Time          `json:"created_at"`
+	Id          openapi_types.UUID `json:"id"`
+	ScheduledAt *time.Time         `json:"scheduled_at"`
+	Sent        int                `json:"sent"`
+	Status      CampaignStatus     `json:"status"`
 
 	// Total Messages
 	Total int `json:"total"`
+}
+
+// CancelRequest defines model for CancelRequest.
+type CancelRequest struct {
+	Version int `json:"version"`
 }
 
 // Channel defines model for Channel.
@@ -436,6 +469,9 @@ type RuleText = [][]string
 // SortOrder defines model for SortOrder.
 type SortOrder string
 
+// StartProblem Why a scheduled campaign did not start: nobody left to send to, or a text that breaks a rule for the audience of that moment.
+type StartProblem string
+
 // Text The copy in one language.
 type Text struct {
 	Content  Content      `json:"content"`
@@ -488,6 +524,9 @@ type EditCampaignJSONRequestBody = EditRequest
 // ApproveCampaignJSONRequestBody defines body for ApproveCampaign for application/json ContentType.
 type ApproveCampaignJSONRequestBody = ApproveRequest
 
+// CancelCampaignJSONRequestBody defines body for CancelCampaign for application/json ContentType.
+type CancelCampaignJSONRequestBody = CancelRequest
+
 // SetConsentJSONRequestBody defines body for SetConsent for application/json ContentType.
 type SetConsentJSONRequestBody = ConsentRequest
 
@@ -508,6 +547,9 @@ type ServerInterface interface {
 
 	// (POST /api/campaigns/{id}/approve)
 	ApproveCampaign(w http.ResponseWriter, r *http.Request, id CampaignId)
+
+	// (POST /api/campaigns/{id}/cancel)
+	CancelCampaign(w http.ResponseWriter, r *http.Request, id CampaignId)
 
 	// (GET /api/campaigns/{id}/messages)
 	ListMessages(w http.ResponseWriter, r *http.Request, id CampaignId, params ListMessagesParams)
@@ -712,6 +754,32 @@ func (siw *ServerInterfaceWrapper) ApproveCampaign(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApproveCampaign(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelCampaign operation middleware
+func (siw *ServerInterfaceWrapper) CancelCampaign(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id CampaignId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelCampaign(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -968,6 +1036,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/campaigns/{id}", wrapper.GetCampaign)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/campaigns/{id}", wrapper.EditCampaign)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/campaigns/{id}/approve", wrapper.ApproveCampaign)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/campaigns/{id}/cancel", wrapper.CancelCampaign)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/campaigns/{id}/progress", wrapper.StreamProgress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/campaigns/{id}/messages", wrapper.ListMessages)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/users/{id}/consent", wrapper.SetConsent)

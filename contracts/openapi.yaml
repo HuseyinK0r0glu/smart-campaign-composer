@@ -54,12 +54,23 @@ paths:
     parameters: [{ $ref: "#/components/parameters/CampaignId" }]
     post:
       operationId: approveCampaign
-      description: Repeating the approval of the same version succeeds without sending again.
+      description: Repeating the approval of the same version, for the same time, succeeds without sending again.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ApproveRequest" } } } }
       responses:
-        "200": { description: The campaign is being sent, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "200": { description: The campaign is being sent or is scheduled, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+  /api/campaigns/{id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/CampaignId" }]
+    post:
+      operationId: cancelCampaign
+      description: |
+        Takes a scheduled campaign back to a draft with a new version. Once sending
+        has started the answer is 409. Repeating a cancellation that worked succeeds.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CancelRequest" } } } }
+      responses:
+        "200": { description: The draft, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
   /api/campaigns/{id}/progress:
     parameters: [{ $ref: "#/components/parameters/CampaignId" }]
     get:
@@ -94,7 +105,11 @@ components:
 
   schemas:
     Channel: { type: string, enum: [sms, email] }
-    CampaignStatus: { type: string, enum: [composing, draft, needs_input, failed, sending, completed] }
+    CampaignStatus: { type: string, enum: [composing, draft, needs_input, failed, scheduled, sending, completed] }
+    StartProblem:
+      type: string
+      enum: [nobody, content]
+      description: "Why a scheduled campaign did not start: nobody left to send to, or a text that breaks a rule for the audience of that moment."
     CampaignSort:
       type: string
       enum: [date, brief, status, messages]
@@ -187,7 +202,7 @@ components:
 
     Campaign:
       type: object
-      required: [id, brief, status, llm, message, analysis, channels, language_mode, texts, version, created_at, approved_at, completed_at, rule_text, audience, issues]
+      required: [id, brief, status, llm, message, analysis, channels, language_mode, texts, version, created_at, approved_at, scheduled_at, start_problem, completed_at, rule_text, audience, issues]
       properties:
         id: { type: string, format: uuid }
         brief: { type: string }
@@ -201,19 +216,22 @@ components:
         version: { type: integer }
         created_at: { type: string, format: date-time }
         approved_at: { type: string, format: date-time, nullable: true }
+        scheduled_at: { type: string, format: date-time, nullable: true, description: When sending was asked to start; null for right away }
+        start_problem: { nullable: true, allOf: [{ $ref: "#/components/schemas/StartProblem" }] }
         completed_at: { type: string, format: date-time, nullable: true }
         rule_text: { $ref: "#/components/schemas/RuleText" }
-        audience: { nullable: true, description: Only for a draft, allOf: [{ $ref: "#/components/schemas/Audience" }] }
+        audience: { nullable: true, description: Only for a draft or a scheduled campaign, allOf: [{ $ref: "#/components/schemas/Audience" }] }
         issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }
 
     CampaignSummary:
       type: object
-      required: [id, brief, status, created_at, total, sent]
+      required: [id, brief, status, created_at, scheduled_at, total, sent]
       properties:
         id: { type: string, format: uuid }
         brief: { type: string }
         status: { $ref: "#/components/schemas/CampaignStatus" }
         created_at: { type: string, format: date-time }
+        scheduled_at: { type: string, format: date-time, nullable: true }
         total: { type: integer, description: Messages }
         sent: { type: integer }
 
@@ -284,6 +302,12 @@ components:
         channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
         texts: { type: array, items: { $ref: "#/components/schemas/Text" }, description: The same languages the campaign has }
     ApproveRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer }
+        scheduled_at: { type: string, format: date-time, nullable: true, description: A time in the future with its UTC offset; send right away when missing }
+    CancelRequest:
       type: object
       required: [version]
       properties:

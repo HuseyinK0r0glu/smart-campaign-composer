@@ -3,9 +3,11 @@ package delivery
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"campaign-composer/internal/content"
 	"campaign-composer/internal/contract"
 	"campaign-composer/internal/db/dbtest"
+	"campaign-composer/internal/logging"
 	"campaign-composer/internal/mockprovider"
 	"campaign-composer/internal/segment"
 
@@ -27,6 +30,15 @@ var bg = context.Background()
 
 // approved queues one campaign for n consenting users.
 func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (campaign.Store, uuid.UUID) {
+	t.Helper()
+	s, id := drafted(t, pool, n, channels...)
+	if err := s.Approve(bg, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	return s, id
+}
+
+func drafted(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (campaign.Store, uuid.UUID) {
 	t.Helper()
 	for i := range n {
 		dbtest.User(t, pool, fmt.Sprintf("Ali%d", i), "Izmir", true, true)
@@ -42,9 +54,6 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 	}
 	if err := s.SaveDraft(bg, id, composer.Analysis{Decision: "ok", Rule: rule, Channels: channels},
 		[]content.Text{{Key: content.Key{Language: "en"}, Draft: content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Approve(bg, id, 1); err != nil {
 		t.Fatal(err)
 	}
 	return s, id
@@ -476,6 +485,53 @@ func TestSlowLookupDoesNotLoseTheResult(t *testing.T) {
 	}
 }
 
+// A worker that lost its lease must notice, and not count what it did not store.
+func TestLostLeaseIsNoticed(t *testing.T) {
+	old := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(old) })
+	for name, code := range map[string]int{"sent": 202, "failed": 400, "retried": 500} {
+		t.Run(name, func(t *testing.T) {
+			var out syncBuffer
+			logging.Setup(&out, "worker", "info")
+			pool := dbtest.New(t)
+			var takeOver func()
+			w := NewWorker(pool, serve(t, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				takeOver() // while the request is in flight
+				rw.WriteHeader(code)
+				fmt.Fprint(rw, `{"id":"p1"}`)
+			})))
+			approved(t, pool, 1, "sms")
+			stale := claimOne(t, w, "sms")
+			var owner Message
+			takeOver = func() {
+				if _, err := pool.Exec(bg, `UPDATE messages SET due_at = clock_timestamp()`); err != nil {
+					t.Error(err)
+				}
+				msgs, err := w.queue.Claim(bg, "sms", 1)
+				if err != nil || len(msgs) != 1 {
+					t.Error(msgs, err)
+					return
+				}
+				owner = msgs[0]
+			}
+			w.handle(bg, stale)
+			if n := w.tally.counts["sms"]; len(n) != 0 {
+				t.Errorf("the stale worker counted %v", n)
+			}
+			if s := stateOf(t, pool, stale.ID); s.Status != "sending" || s.Attempts != 0 {
+				t.Errorf("the stale worker changed the message: %+v", s)
+			}
+			if log := out.String(); !strings.Contains(log, "lost the message to another worker") || !strings.Contains(log, "message="+stale.ID.String()) ||
+				strings.Contains(log, "gave up") || strings.Contains(log, "will retry") {
+				t.Errorf("log: %s", log)
+			}
+			if err := w.queue.Settle(bg, owner, "sent", "p1", ""); err != nil {
+				t.Errorf("the owner cannot store its result: %v", err)
+			}
+		})
+	}
+}
+
 // Go's HTTP client would otherwise resend these requests on its own.
 func TestBrokenConnectionIsOneRequest(t *testing.T) {
 	var posts atomic.Int32
@@ -499,5 +555,38 @@ func TestBrokenConnectionIsOneRequest(t *testing.T) {
 	}
 	if n := posts.Load(); n != 2 {
 		t.Errorf("%d requests for 2 sends", n)
+	}
+}
+
+// Several workers see the same campaign fall due, and start and send it once.
+func TestScheduledCampaignIsSentOnceByManyWorkers(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{})
+	url := serve(t, provider.Handler())
+	s, id := drafted(t, pool, 30, "sms", "email")
+	at := time.Now().Add(1500 * time.Millisecond)
+	if err := s.Schedule(bg, id, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(bg, 20*time.Second)
+	defer stop()
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() { NewWorker(pool, url).Run(ctx) })
+	}
+	var status contract.CampaignStatus
+	for status != campaign.Completed && sleep(ctx, 100*time.Millisecond) {
+		p, err := s.Progress(bg, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status = p.Status; status != campaign.Scheduled && time.Now().Before(at) {
+			t.Fatal("started too early")
+		}
+	}
+	stop()
+	wg.Wait()
+	if st := provider.Stats(); status != campaign.Completed || st.Accepted != 60 || st.Duplicates != 0 {
+		t.Fatalf("%s, %+v", status, st)
 	}
 }

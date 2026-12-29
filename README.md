@@ -119,7 +119,19 @@ docker compose exec mock-provider wget -qO- http://127.0.0.1:8080/stats
 
 ## Verification
 
-One campaign was sent to all 5,000 users on a running Compose setup (7,459 messages). Meanwhile 8 approval requests were made at once, one worker was killed with `docker kill`, and consent was withdrawn for the recipients of 20 queued messages. Result: 7,439 messages accepted, 20 skipped, 0 duplicates, a peak of 92 requests/s, 0 `Retry-After` violations.
+Checked on 2026-12-30 on a clean checkout of `main`, without `.env`, with the default faults of the mock provider. `make test` passed. Then one A/B campaign in each recipient's language went to all 5,000 users (7,459 messages), and a second, scheduled one started while it was sending. Meanwhile 8 approval requests were made at once, one worker was killed with `docker kill`, and consent was withdrawn for the recipients of 20 queued messages.
+
+| Checked | Result |
+|---|---|
+| Messages queued by 8 approvals | 7,459, once each |
+| Outcome of the first campaign | 7,439 sent, 20 skipped, 0 failed |
+| Scheduled campaign | 113 of 113 sent |
+| Duplicates seen by the provider | 0 |
+| People with both A/B variants | 0 |
+| Peak rate per channel | 92 requests/s |
+| Retries before `Retry-After` | 0 |
+| Requests started after consent was withdrawn | 0 |
+| Approval with recipient numbers that are far off | refused (409) |
 
 ## Eval results
 

@@ -184,7 +184,10 @@ func Validate(d Draft, channels []string, longest Vars, lang string) []Issue {
 }
 
 var (
-	linkRe   = regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s<>"')]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|shop|link|ly|info|biz|app|dev|me|tr)\b(?:/[^\s<>"')]*)?`)
+	// A link with a scheme or www., or a bare domain with a known ending. A bare
+	// domain is read to its end, so that shop.com.example.xyz is not shop.com.
+	linkRe = regexp.MustCompile(`(?i)(?:https?://|www\.)` + linkRest + `+|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*` +
+		`\.(?:com|net|org|io|co|shop|link|ly|info|biz|app|dev|me|tr)\b(?:\.[\p{L}\p{N}-]+)*(?::\d+)?(?:[/?#]` + linkRest + `*)?`)
 	numberRe = regexp.MustCompile(`\d+(?:[.,]\d+)*`)
 	// 5,000 and 5.000 mean 5000, but 5.5 stays 5.5
 	thousands = regexp.MustCompile(`[.,](\d{3})\b`)
@@ -251,6 +254,29 @@ func numbers(text string) []number {
 	return found
 }
 
+// linkRest is a character that can continue a link: not a space, a bracket or a quote.
+const linkRest = `[^\s<>"'‘’“”)]`
+
+// LinkKey is what two links are compared by. The scheme, www., the case of the
+// host, a closing slash and punctuation after the link do not matter; the path,
+// the query and the fragment do, exactly.
+func LinkKey(link string) string {
+	link = strings.TrimRight(link, ".,;:!?…]}")
+	if scheme, rest, ok := strings.Cut(link, "://"); ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")) {
+		link = rest
+	}
+	host, tail := link, ""
+	if i := strings.IndexAny(link, "/?#"); i >= 0 {
+		host, tail = link[:i], link[i:]
+	}
+	host = strings.TrimRight(strings.TrimPrefix(strings.ToLower(host), "www."), ".")
+	path, query := tail, ""
+	if i := strings.IndexAny(tail, "?#"); i >= 0 {
+		path, query = tail[:i], tail[i:]
+	}
+	return host + strings.TrimRight(path, "/") + query
+}
+
 // SameVariants warns when the two sides of an A/B test say the same thing on a
 // channel, because such a test cannot show anything.
 func SameVariants(texts []Text, targets []Target) []Issue {
@@ -293,10 +319,13 @@ func Grounding(brief string, addedLinks []string, d Draft, channels []string) []
 		known[n.value] = true
 		percentages[n.value] = percentages[n.value] || n.percent
 	}
-	sources := strings.ToLower(brief + "\n" + strings.Join(addedLinks, "\n"))
+	links := map[string]bool{}
+	for _, l := range linkRe.FindAllString(brief+"\n"+strings.Join(addedLinks, "\n"), -1) {
+		links[LinkKey(l)] = true
+	}
 	check := func(field, text string) {
 		for _, l := range linkRe.FindAllString(text, -1) {
-			if !strings.Contains(sources, strings.ToLower(strings.TrimRight(l, ".,;:!?"))) {
+			if !links[LinkKey(l)] {
 				issues = append(issues, Issue{Field: field, Message: i18n.New("Contains a link that is not in the brief: %s", l), Blocking: true})
 			}
 		}

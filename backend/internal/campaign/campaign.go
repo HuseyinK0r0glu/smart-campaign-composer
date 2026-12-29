@@ -304,9 +304,14 @@ func (s Store) Edit(ctx context.Context, id uuid.UUID, version int, channels []s
 			edited[i] = content.Text{Key: old.Key, Draft: texts[at].Normalize()}
 		}
 		// A link that was not there before this edit was typed by a person.
-		before := content.Links(c.Texts)
+		// Compared as Grounding compares them: adding punctuation after a link
+		// that was already there does not make it a person's link.
+		before := map[string]bool{}
+		for _, l := range content.Links(c.Texts) {
+			before[content.LinkKey(l)] = true
+		}
 		for _, l := range content.Links(edited) {
-			if !slices.Contains(before, l) {
+			if !before[content.LinkKey(l)] {
 				c.AddedLinks = append(c.AddedLinks, l)
 			}
 		}

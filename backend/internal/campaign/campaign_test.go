@@ -200,6 +200,13 @@ func TestApproveRefuses(t *testing.T) {
 	if err := s.Approve(ctx, id, 3); err != nil {
 		t.Errorf("a link the marketer typed is allowed: %v", err)
 	}
+	s, id = draft(t, pool, `{"type":"everyone"}`, content.Draft{SMSBody: "Go to https://evil.com"}, "sms")
+	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, english(content.Draft{SMSBody: "Go to https://evil.com."})); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(ctx, id, 2); !errors.As(err, &invalid) {
+		t.Errorf("a period after an invented link must not clear it: %v", err)
+	}
 	s, id = draft(t, pool, `{"type":"everyone"}`, valid, "email")
 	if err := s.Approve(ctx, id, 1); !errors.Is(err, ErrNobody) {
 		t.Errorf("nobody consents to e-mail: %v", err)

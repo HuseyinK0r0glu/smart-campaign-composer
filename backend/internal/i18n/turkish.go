@@ -6,6 +6,7 @@ var turkish = map[string]string{
 	"the campaign changed while you were viewing it, refresh the page and check the latest version": "kampanya sen bakarken değişti, sayfayı yenileyip son halini kontrol et",
 	"the campaign is not in the right state for this action":                                        "kampanya bu işlem için uygun durumda değil",
 	"nobody in this audience has consented to the selected channels":                                "bu kitlede seçili kanallardan izin veren kimse yok",
+	"every version of the copy has to be sent back":                                                 "metnin bütün sürümleri geri gönderilmeli",
 	"the content is not ready for approval":                                                         "içerik onaya hazır değil",
 
 	// composer and llm
@@ -35,6 +36,7 @@ var turkish = map[string]string{
 	"Preparation was interrupted, try again.":                                                        "Hazırlık yarıda kaldı, tekrar dene.",
 	"No users match these criteria. Try a longer time window or remove a criterion.":                 "Bu ölçütlere uyan kullanıcı yok. Süreyi uzatmayı ya da bir ölçütü çıkarmayı dene.",
 	"Matching users: %d, but none of them has consented to be contacted. Try widening the audience.": "Bu ölçütlere uyan %d kullanıcının hiçbiri iletişim izni vermemiş. Kitleyi genişletmeyi dene.",
+	"language_mode must be single or recipient.":                                                     "language_mode, single ya da recipient olmalı.",
 	"Select at least one channel.":                                                                   "En az bir kanal seçili olmalı.",
 	"A parameter in the address is not valid.":                                                       "Adresteki bir parametre geçerli değil.",
 	"User not found.": "Kullanıcı bulunamadı.",

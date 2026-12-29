@@ -101,3 +101,9 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 **The language travels in `Accept-Language`.** The backend keeps no language per user. Delivery errors are stored as codes and worded on display. The exception is text written by the AI, and the reason a campaign could not be prepared: those are stored in the language of that moment and do not change with the switch.
 
 **One prompt in English for both languages.** Two translated prompts would drift apart. Expressions that differ are spelled out: "over 30" starts at 31, the Turkish "30 yaş üstü" at 30.
+
+## CI
+
+**Two jobs side by side.** One runs `make test`, the other starts the app as a reviewer would, without `.env` or a key. If the tests fail, the second job still tells whether the app starts. Rejected: one job doing both in order. It would share the build cache, but take the sum of both times and skip the second check when the first fails.
+
+**Little to trust.** The token can only read the code, there are no secrets, and the one action used is pinned to a commit, because a tag can be moved. The cost: no build cache between runs, so every run compiles the dependencies again. A new push to a pull request cancels its outdated run; runs on `main` are never cancelled.

@@ -28,6 +28,15 @@ var bg = context.Background()
 // approved queues one campaign for n consenting users.
 func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (campaign.Store, uuid.UUID) {
 	t.Helper()
+	s, id := drafted(t, pool, n, channels...)
+	if err := s.Approve(bg, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	return s, id
+}
+
+func drafted(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (campaign.Store, uuid.UUID) {
+	t.Helper()
 	for i := range n {
 		dbtest.User(t, pool, fmt.Sprintf("Ali%d", i), "Izmir", true, true)
 	}
@@ -42,9 +51,6 @@ func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (camp
 	}
 	if err := s.SaveDraft(bg, id, composer.Analysis{Decision: "ok", Rule: rule, Channels: channels},
 		[]content.Text{{Key: content.Key{Language: "en"}, Draft: content.Draft{SMSBody: "Hi {{first_name}}", EmailSubject: "Subject", EmailBody: "Hello"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Approve(bg, id, 1); err != nil {
 		t.Fatal(err)
 	}
 	return s, id
@@ -353,5 +359,38 @@ func TestBrokenConnectionIsOneRequest(t *testing.T) {
 	}
 	if n := posts.Load(); n != 2 {
 		t.Errorf("%d requests for 2 sends", n)
+	}
+}
+
+// Several workers see the same campaign fall due, and start and send it once.
+func TestScheduledCampaignIsSentOnceByManyWorkers(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{})
+	url := serve(t, provider.Handler())
+	s, id := drafted(t, pool, 30, "sms", "email")
+	at := time.Now().Add(1500 * time.Millisecond)
+	if err := s.Schedule(bg, id, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(bg, 20*time.Second)
+	defer stop()
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() { NewWorker(pool, url).Run(ctx) })
+	}
+	var status contract.CampaignStatus
+	for status != campaign.Completed && sleep(ctx, 100*time.Millisecond) {
+		p, err := s.Progress(bg, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status = p.Status; status != campaign.Scheduled && time.Now().Before(at) {
+			t.Fatal("started too early")
+		}
+	}
+	stop()
+	wg.Wait()
+	if st := provider.Stats(); status != campaign.Completed || st.Accepted != 60 || st.Duplicates != 0 {
+		t.Fatalf("%s, %+v", status, st)
 	}
 }

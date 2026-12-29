@@ -427,6 +427,48 @@ func TestRenewNeedsTheLease(t *testing.T) {
 	}
 }
 
+// One bad header must not stop a channel for a day, and the cut must be visible.
+func TestLongRetryAfterIsCut(t *testing.T) {
+	old := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(old) })
+	for name, c := range map[string]struct {
+		code   int
+		header string
+		want   time.Duration
+		cut    bool
+	}{
+		"429, below the limit":     {429, "3500", 3500 * time.Second, false},
+		"429, seconds":             {429, "86400", time.Hour, true},
+		"429, date":                {429, time.Now().Add(6 * time.Hour).UTC().Format(http.TimeFormat), time.Hour, true},
+		"429, not even an integer": {429, "99999999999999999999", time.Hour, true},
+		"503, seconds":             {503, "86400", time.Hour, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out syncBuffer
+			logging.Setup(&out, "worker", "info")
+			pool := dbtest.New(t)
+			w := NewWorker(pool, serve(t, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.Header().Set("Retry-After", c.header)
+				rw.WriteHeader(c.code)
+			})))
+			approved(t, pool, 1, "sms")
+			m := claimOne(t, w, "sms")
+			w.handle(bg, m)
+			near := func(d time.Duration) bool { return d > c.want-10*time.Second && d <= c.want }
+			if s := stateOf(t, pool, m.ID); s.Status != "queued" || !near(s.DueIn) {
+				t.Errorf("%+v, want a retry in %v", s, c.want)
+			}
+			slot, err := w.limiter.Reserve(bg, "sms")
+			if err != nil || near(time.Until(slot.Due)) != (c.code == 429) {
+				t.Errorf("channel paused for %v, %v", time.Until(slot.Due), err)
+			}
+			if cut := strings.Contains(out.String(), "Retry-After is above the limit"); cut != c.cut {
+				t.Errorf("cut logged: %v, want %v\n%s", cut, c.cut, out.String())
+			}
+		})
+	}
+}
+
 func TestGivingUp(t *testing.T) {
 	status := func(code, lookup int) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

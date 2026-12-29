@@ -37,7 +37,7 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **An empty rule does not mean "everyone".** To target everyone, the model has to write `everyone` explicitly. Missing output cannot turn into a mass send by accident.
 
-**Everything is validated again despite structured output.** The schema fixes the shape but does not express rules such as city names or number ranges. When validation fails, the error goes back to the model once. If the second attempt also fails, the audience step stops; for copy, the draft is shown to the marketer together with its problems.
+**Everything is validated again despite structured output.** The schema fixes the shape but does not express rules such as city names or number ranges. When validation fails, the error goes back to the model once. If the second attempt also fails, the audience step stops; for copy, the draft is shown to the marketer together with its problems. The same happens when the second call gets no answer: a readable first draft is worth more than an error, and its blocking problems still stop approval. Storing the outcome has its own time limit, so it also works when the AI has used up its three minutes.
 
 **Two separate calls.** Audience first, then copy. The copy can be checked against the longest name in the audience, and the user sees the audience without waiting for the text.
 

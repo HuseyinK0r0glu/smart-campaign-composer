@@ -114,6 +114,38 @@ func TestWriteKeepsUnrepairedDraftButBlocksIt(t *testing.T) {
 	}
 }
 
+// failsAfter answers with its outputs and then only with err.
+type failsAfter struct {
+	scripted
+	err error
+}
+
+func (f *failsAfter) Generate(ctx context.Context, r llm.Request, on func(string)) (string, error) {
+	if len(f.outputs) == 0 {
+		return "", f.err
+	}
+	return f.scripted.Generate(ctx, r, on)
+}
+
+func TestWriteKeepsFirstDraftWhenRepairFails(t *testing.T) {
+	for name, fail := range map[string]error{"api error": errors.New("no connection"), "refusal": llm.ErrRefused, "time is up": context.DeadlineExceeded} {
+		run := func(outputs ...string) (content.Text, []content.Issue, error) {
+			m := &failsAfter{scripted{outputs: outputs}, fail}
+			texts, is, err := Composer{m}.Write(context.Background(), "30% off", Analysis{Channels: content.Channels, Language: "en"}, english, Sink{func(content.Key, string, string) {}, func() {}})
+			return content.Find(texts, english[0].Key), is, err
+		}
+		if d, is, err := run(draftJSON("For your gift: evil.com")); err != nil || d.SMSBody != "For your gift: evil.com" || !content.Blocking(is) {
+			t.Errorf("%s: want the first draft and its blocking issue, got %+v %v %v", name, d, is, err)
+		}
+		if _, _, err := run(); !errors.Is(err, fail) {
+			t.Errorf("%s: without a draft the error must be shown, got %v", name, err)
+		}
+		if _, _, err := run("not json"); !errors.Is(err, fail) {
+			t.Errorf("%s: an unreadable draft is not a draft, got %v", name, err)
+		}
+	}
+}
+
 func TestFieldStreamEscapes(t *testing.T) {
 	got := map[string]string{}
 	fs := &fieldStream{emit: func(f, s string) { got[f] += s }}

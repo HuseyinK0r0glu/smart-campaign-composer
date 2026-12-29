@@ -34,6 +34,8 @@ var turkish = map[string]string{
 	"Contains a percentage that is not in the brief: %s%%. Check that it is correct.": "Brief'te geçmeyen bir yüzde içeriyor: %%%s. Doğruluğunu kontrol et.",
 	"Contains a number that is not in the brief: %s. Check that it is correct.":       "Brief'te geçmeyen bir sayı içeriyor: %s. Doğruluğunu kontrol et.",
 
+	"Variants A and B are the same here, so the test compares nothing.": "A ve B varyantları burada aynı, bu yüzden test bir şey karşılaştırmıyor.",
+
 	// httpapi
 	"The AI declined to answer this request. Change the brief and try again.":                        "AI bu isteği yanıtlamayı reddetti. Brief'i değiştirip tekrar dene.",
 	"The campaign could not be prepared, try again.":                                                 "Kampanya hazırlanamadı, tekrar dene.",

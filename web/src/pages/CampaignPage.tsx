@@ -78,7 +78,7 @@ function CampaignView({ id }: { id: string }) {
         {status === 'needs_input' || status === 'failed' ? (
           <section className="again">
             <div className={status === 'failed' ? 'notice bad' : 'notice'} role="status"><p>{campaign?.message}</p></div>
-            <BriefForm initial={brief} initialMode={campaign?.language_mode} label={t.editBrief} submit={t.prepareAgain} />
+            <BriefForm initial={brief} initialMode={campaign?.language_mode} initialTest={campaign?.ab_test} label={t.editBrief} submit={t.prepareAgain} />
           </section>
         ) : (
           <div className="workspace">

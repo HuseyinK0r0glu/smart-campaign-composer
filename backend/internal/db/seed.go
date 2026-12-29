@@ -52,16 +52,20 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, n int) error {
 			if rng.IntN(100) == 0 {
 				first = "" // some profiles have no name; personalization must cope
 			}
+			language := "tr"
+			if (i+1)%5 == 0 { // the same users as in migration 003
+				language = "en"
+			}
 			users[i] = []any{
 				first, last, email,
 				fmt.Sprintf("+90500%07d", i+1), // unassigned prefix, never a real number
 				seedCities[rng.IntN(len(seedCities))], gender,
 				now.AddDate(-18-rng.IntN(50), 0, -rng.IntN(365)),
-				rng.IntN(100) < 68, rng.IntN(100) < 80, joined[i],
+				rng.IntN(100) < 68, rng.IntN(100) < 80, joined[i], language,
 			}
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"users"},
-			[]string{"first_name", "last_name", "email", "phone", "city", "gender", "birth_date", "sms_consent", "email_consent", "created_at"},
+			[]string{"first_name", "last_name", "email", "phone", "city", "gender", "birth_date", "sms_consent", "email_consent", "created_at", "preferred_language"},
 			pgx.CopyFromRows(users)); err != nil {
 			return err
 		}

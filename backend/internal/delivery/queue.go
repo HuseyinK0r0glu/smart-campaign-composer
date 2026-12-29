@@ -32,6 +32,7 @@ type Message struct {
 	Throttles int
 	Ambiguous bool
 	TakenOver bool // its previous worker let the lease run out
+	Crashes   int  // requests whose worker stopped before it could log an outcome
 }
 
 // Queue is the messages table seen as a work queue. Every write by a worker
@@ -52,7 +53,8 @@ func (q Queue) Claim(ctx context.Context, channel string, n int) ([]Message, err
 		SET ambiguous = m.ambiguous OR m.status = 'sending', status = 'sending', lease = $3,
 		    due_at = clock_timestamp() + $4::interval, updated_at = now()
 		FROM due WHERE m.id = due.id
-		RETURNING m.id, m.campaign_id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous, due.status = 'sending'`,
+		RETURNING m.id, m.campaign_id, m.lease, m.channel, m.recipient, m.subject, m.body, m.attempts, m.throttles, m.ambiguous, due.status = 'sending',
+		          (SELECT count(*) FROM send_attempts a WHERE a.message_id = m.id AND a.outcome = 'in_flight')`,
 		channel, n, uuid.New(), leaseTime)
 	if err != nil {
 		return nil, err
@@ -104,6 +106,14 @@ func (q Queue) Begin(ctx context.Context, m Message) (attempt int64, v verdict, 
 	default:
 		return 0, paused, nil
 	}
+}
+
+// Renew extends the lease of a message that is held back by a pause. It reports
+// false if another worker owns the message by now.
+func (q Queue) Renew(ctx context.Context, m Message) (bool, error) {
+	tag, err := q.DB.Exec(ctx, `UPDATE messages SET due_at = clock_timestamp() + $3::interval, updated_at = now()
+		WHERE id = $1 AND lease = $2 AND status = 'sending'`, m.ID, m.Lease, leaseTime)
+	return tag.RowsAffected() == 1, err
 }
 
 // Cancel removes a logged attempt that was never made.

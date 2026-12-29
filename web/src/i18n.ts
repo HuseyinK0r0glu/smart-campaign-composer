@@ -87,7 +87,7 @@ const en = {
   } as Record<MessageStatus, string>,
   errors: {
     consent_withdrawn: 'Consent withdrawn', no_answer: 'No answer from the provider', cut_off: 'The provider response was cut off',
-    busy: 'The provider stayed busy', unconfirmed: 'delivery could not be confirmed', http: 'The provider returned HTTP',
+    interrupted: 'Sending was interrupted several times', busy: 'The provider stayed busy', unconfirmed: 'delivery could not be confirmed', http: 'The provider returned HTTP',
   },
 }
 
@@ -171,7 +171,7 @@ const tr: typeof en = {
   },
   errors: {
     consent_withdrawn: 'İzin geri çekildi', no_answer: 'Sağlayıcıdan yanıt alınamadı', cut_off: 'Sağlayıcının yanıtı yarım kaldı',
-    busy: 'Sağlayıcı sürekli yoğun', unconfirmed: 'teslim durumu doğrulanamadı', http: 'Sağlayıcının yanıtı: HTTP',
+    interrupted: 'Gönderim birkaç kez yarıda kesildi', busy: 'Sağlayıcı sürekli yoğun', unconfirmed: 'teslim durumu doğrulanamadı', http: 'Sağlayıcının yanıtı: HTTP',
   },
 }
 

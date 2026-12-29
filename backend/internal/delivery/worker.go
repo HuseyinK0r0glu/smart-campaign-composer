@@ -26,6 +26,7 @@ const (
 	pollInterval  = 200 * time.Millisecond
 	maxAttempts   = 5
 	maxThrottles  = 50
+	maxCrashes    = 5                // workers that may stop during a request for the same message
 	maxSlotWait   = 10 * time.Second // hand the message back rather than hold it longer
 	startInterval = time.Second      // how late a scheduled campaign can start
 	settleTime    = 5 * time.Second
@@ -148,6 +149,15 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 		save(func(c context.Context) error { return w.queue.Requeue(c, m, d, "") })
 	}
 
+	if m.Crashes >= maxCrashes {
+		// The message itself may be what stops the workers. It may also have been
+		// delivered, so the provider is asked before giving up.
+		m.Ambiguous = true
+		m.Attempts += m.Crashes
+		save(func(c context.Context) error { return w.settleUnsent(c, m, "failed", "interrupted") })
+		return
+	}
+
 	for {
 		slot, err := w.limiter.Reserve(ctx, m.Channel)
 		if err != nil {
@@ -179,6 +189,19 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 			log.Warn("lost the message to another worker, not sending")
 			return
 		case paused:
+			// Begin did not renew the lease, and several pauses in a row can outlast it.
+			owned, err := w.queue.Renew(ctx, m)
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Error("renew the lease; the message goes back to the queue", "err", err)
+				}
+				giveBack(time.Second)
+				return
+			}
+			if !owned {
+				log.Warn("lost the message to another worker, not sending")
+				return
+			}
 			log.Debug("channel was paused meanwhile, waiting for a new slot")
 			continue
 		case noConsent:

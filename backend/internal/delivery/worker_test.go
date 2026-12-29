@@ -278,6 +278,152 @@ func Test429PausesTheChannelAndKeepsTheBudget(t *testing.T) {
 	}
 }
 
+// crash claims the message and stops, as a killed worker would, after the request
+// was logged and before an answer. send says whether the request still got out.
+func crash(t *testing.T, w *Worker, send bool) {
+	t.Helper()
+	m := claimOne(t, w, "sms")
+	if _, v, err := w.queue.Begin(bg, m); err != nil || v != proceed {
+		t.Fatal(v, err)
+	}
+	if send {
+		w.provider.Send(bg, m)
+	}
+	due(t, w)
+}
+
+// due makes every message claimable, as if its lease or its wait had run out.
+func due(t *testing.T, w *Worker) {
+	t.Helper()
+	if _, err := w.queue.DB.Exec(bg, `UPDATE messages SET due_at = clock_timestamp()`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMessageThatKeepsStoppingWorkers(t *testing.T) {
+	for name, c := range map[string]struct {
+		accepted bool // the provider got the requests
+		lookup   int  // 0: the provider's own answer
+		want     string
+	}{
+		"never accepted": {false, 0, "failed"},
+		"accepted":       {true, 0, "sent"},
+		"cannot tell":    {true, 503, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := dbtest.New(t)
+			provider := mockprovider.New(mockprovider.Faults{})
+			h := provider.Handler()
+			w := NewWorker(pool, serve(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && c.lookup != 0 {
+					rw.WriteHeader(c.lookup)
+					return
+				}
+				h.ServeHTTP(rw, r)
+			})))
+			approved(t, pool, 1, "sms")
+			for range maxCrashes {
+				crash(t, w, c.accepted)
+			}
+			before := provider.Stats().Requests
+			m := claimOne(t, w, "sms")
+			w.handle(bg, m)
+			if s := stateOf(t, pool, m.ID); s.Status != c.want || s.Attempts != maxCrashes {
+				t.Errorf("got %+v, want %s", s, c.want)
+			}
+			if n := provider.Stats().Requests; n != before {
+				t.Error("the message was requested again instead of looked up")
+			}
+		})
+	}
+}
+
+// Restarts, 429s and all but the last allowed crash leave a healthy message alone.
+func TestInterruptionsThatDoNotCount(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{})
+	h := provider.Handler()
+	var busy atomic.Bool
+	w := NewWorker(pool, serve(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if busy.Load() {
+			rw.Header().Set("Retry-After", "0")
+			rw.WriteHeader(429)
+			return
+		}
+		h.ServeHTTP(rw, r)
+	})))
+	approved(t, pool, 1, "sms")
+	stopped, stop := context.WithCancel(bg)
+	stop()
+	busy.Store(true)
+	for range 2 * maxCrashes {
+		w.handle(stopped, claimOne(t, w, "sms")) // a normal restart
+		due(t, w)
+		w.handle(bg, claimOne(t, w, "sms")) // a 429
+		due(t, w)
+	}
+	busy.Store(false)
+	for range maxCrashes - 1 {
+		crash(t, w, false)
+	}
+	m := claimOne(t, w, "sms")
+	if m.Crashes != maxCrashes-1 || m.Throttles != 2*maxCrashes {
+		t.Errorf("%d crashes and %d throttles counted", m.Crashes, m.Throttles)
+	}
+	w.handle(bg, m)
+	if s := stateOf(t, pool, m.ID); s.Status != "sent" || s.Attempts != 1 {
+		t.Errorf("a healthy message was given up: %+v", s)
+	}
+}
+
+// Pauses that follow each other must not cost a live worker its message.
+func TestLeaseIsRenewedDuringPauses(t *testing.T) {
+	pool := dbtest.New(t)
+	provider := mockprovider.New(mockprovider.Faults{})
+	w := NewWorker(pool, serve(t, provider.Handler()))
+	approved(t, pool, 1, "sms")
+	pause := func(d time.Duration) {
+		if err := w.limiter.Pause(bg, "sms", d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pause(time.Second)
+	m := claimOne(t, w, "sms")
+	// Earlier pauses have used up most of the lease.
+	if _, err := pool.Exec(bg, `UPDATE messages SET due_at = clock_timestamp() + interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); w.handle(bg, m) }()
+	time.Sleep(500 * time.Millisecond)
+	pause(2500 * time.Millisecond) // until 3 s, seen when the first pause ends
+	time.Sleep(2 * time.Second)
+	if msgs, err := w.queue.Claim(bg, "sms", 1); err != nil || len(msgs) != 0 {
+		t.Errorf("another worker took the message from a live one: %v %v", msgs, err)
+	}
+	<-done
+	if s := stateOf(t, pool, m.ID); s.Status != "sent" || s.Ambiguous || provider.Stats().Requests != 1 {
+		t.Errorf("%+v, %+v", s, provider.Stats())
+	}
+}
+
+func TestRenewNeedsTheLease(t *testing.T) {
+	pool := dbtest.New(t)
+	w := NewWorker(pool, "http://unused")
+	approved(t, pool, 1, "sms")
+	first := claimOne(t, w, "sms")
+	if _, err := pool.Exec(bg, `UPDATE messages SET due_at = clock_timestamp()`); err != nil {
+		t.Fatal(err)
+	}
+	second := claimOne(t, w, "sms")
+	if owned, err := w.queue.Renew(bg, first); owned || err != nil {
+		t.Errorf("a lost lease was renewed: %v %v", owned, err)
+	}
+	if owned, err := w.queue.Renew(bg, second); !owned || err != nil {
+		t.Errorf("the owner could not renew: %v %v", owned, err)
+	}
+}
+
 func TestGivingUp(t *testing.T) {
 	status := func(code, lookup int) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

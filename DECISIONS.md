@@ -84,6 +84,8 @@ The provider limit caps this system at 200 messages/s, far below what Postgres h
 
 **Logs tell the story of a campaign, metrics count.** At 90 messages a second a line for each would hide everything else, so `info` has lifecycle events and a summary per worker every 5 seconds, and `debug` has each step. A 429 is one line and not one for each request in flight. Lines carry ids and never recipients or texts, because logs are copied to more places than the database is.
 
+**Healthchecks show a sick container; they do not heal it.** The worker and the mock provider have one in `compose.yaml`, so `docker compose ps` shows "unhealthy" and `up --wait`, which CI uses, fails on it. Docker Compose does not restart a container for being unhealthy; `restart: unless-stopped` only acts when the process exits. The worker's check only reaches the database: a send loop that hangs still looks healthy. Rejected: a container that restarts unhealthy ones, because it needs the Docker socket.
+
 ## UI
 
 **SSE for streaming.** Data flows one way, so WebSocket was unnecessary. Generation finishes on the server even if the browser is closed, and a reload finds the result.

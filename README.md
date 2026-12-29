@@ -58,7 +58,7 @@ It uses a separate login folder, so another account in Claude Code is not touche
 
 The first `make test` downloads and compiles dependencies, which can take a few minutes.
 
-GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs two jobs side by side on every pull request and every push to `main`: `make test`, and `docker compose up` without a `.env` or an API key, followed by [`scripts/check-app.sh`](scripts/check-app.sh), which checks `/readyz` and the web page. If the second job fails, it prints the container logs.
+GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs two jobs side by side on every pull request and every push to `main`: `make test`, and `docker compose up` without a `.env` or an API key, followed by [`scripts/check-health.sh`](scripts/check-health.sh), which checks that Docker reports the database, API, workers and mock provider as healthy, and [`scripts/check-app.sh`](scripts/check-app.sh), which checks `/readyz` and the web page. If the second job fails, it prints the container logs.
 
 Main scenarios:
 

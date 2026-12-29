@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,6 +35,10 @@ type Message struct {
 	TakenOver bool // its previous worker let the lease run out
 	Crashes   int  // requests whose worker stopped before it could log an outcome
 }
+
+// errLeaseLost means that nothing was written, because the message belongs to
+// another worker by now.
+var errLeaseLost = errors.New("the lease was lost")
 
 // Queue is the messages table seen as a work queue. Every write by a worker
 // names its lease, so a worker that lost its lease cannot change anything.
@@ -128,23 +133,32 @@ func (q Queue) Log(ctx context.Context, attempt int64, outcome, detail string) e
 	return err
 }
 
-// Settle moves a message to a final status.
+// Settle moves a message to a final status. It returns errLeaseLost if the worker
+// no longer owns the message.
 func (q Queue) Settle(ctx context.Context, m Message, status, providerID, reason string) error {
-	_, err := q.DB.Exec(ctx, `
+	tag, err := q.DB.Exec(ctx, `
 		UPDATE messages SET status = $3, provider_message_id = NULLIF($4, ''), last_error = $5,
 		       attempts = $6, throttles = $7, ambiguous = $8, lease = NULL, updated_at = now()
 		WHERE id = $1 AND lease = $2 AND status = 'sending'`,
 		m.ID, m.Lease, status, providerID, reason, m.Attempts, m.Throttles, m.Ambiguous)
-	return err
+	return owned(tag, err)
 }
 
-// Requeue gives a message back, to be tried again after delay.
+// Requeue gives a message back, to be tried again after delay. It returns
+// errLeaseLost if the worker no longer owns the message.
 func (q Queue) Requeue(ctx context.Context, m Message, delay time.Duration, reason string) error {
-	_, err := q.DB.Exec(ctx, `
+	tag, err := q.DB.Exec(ctx, `
 		UPDATE messages SET status = 'queued', due_at = clock_timestamp() + $3::interval, last_error = $4,
 		       attempts = $5, throttles = $6, ambiguous = $7, lease = NULL, updated_at = now()
 		WHERE id = $1 AND lease = $2 AND status = 'sending'`,
 		m.ID, m.Lease, delay, reason, m.Attempts, m.Throttles, m.Ambiguous)
+	return owned(tag, err)
+}
+
+func owned(tag pgconn.CommandTag, err error) error {
+	if err == nil && tag.RowsAffected() == 0 {
+		return errLeaseLost
+	}
 	return err
 }
 

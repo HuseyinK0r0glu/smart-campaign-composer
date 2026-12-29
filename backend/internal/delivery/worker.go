@@ -7,6 +7,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"math/rand/v2"
@@ -131,7 +132,10 @@ func (w *Worker) handle(ctx context.Context, m Message) {
 	save := func(f func(context.Context) error) {
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTime)
 		defer cancel()
-		if err := f(c); err != nil {
+		switch err := f(c); {
+		case errors.Is(err, errLeaseLost):
+			log.Warn("lost the message to another worker, its state was left alone")
+		case err != nil:
 			log.Error("save message state", "err", err)
 		}
 	}
@@ -255,6 +259,9 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 			return w.settleUnsent(ctx, m, "failed", res.detail)
 		}
 		delay := max(backoff(m.Attempts), res.retryAfter)
+		if err := w.queue.Requeue(ctx, m, delay, res.detail); err != nil {
+			return err
+		}
 		w.tally.add(m.Channel, "retried")
 		level := slog.LevelDebug // the occasional error is normal and is in the progress line
 		if m.Attempts > 1 {
@@ -262,7 +269,7 @@ func (w *Worker) apply(ctx context.Context, m Message, res result) error {
 		}
 		slog.Log(ctx, level, "send failed, will retry", "campaign", m.Campaign, "message", m.ID, "channel", m.Channel,
 			"reason", res.detail, "attempt", m.Attempts, "of", maxAttempts, "wait", delay.Round(time.Millisecond))
-		return w.queue.Requeue(ctx, m, delay, res.detail)
+		return nil
 	}
 }
 
@@ -289,11 +296,14 @@ func (w *Worker) settleUnsent(ctx context.Context, m Message, status, reason str
 func (w *Worker) settle(ctx context.Context, m Message, status, providerID, reason string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTime)
 	defer cancel()
+	if err := w.queue.Settle(ctx, m, status, providerID, reason); err != nil {
+		return err // not stored, so not counted either
+	}
 	w.tally.add(m.Channel, status)
 	if status == "failed" || status == "unknown" {
 		slog.Warn("gave up on a message", "campaign", m.Campaign, "message", m.ID, "channel", m.Channel, "status", status, "reason", reason, "attempts", m.Attempts)
 	}
-	return w.queue.Settle(ctx, m, status, providerID, reason)
+	return nil
 }
 
 // sleep waits for d and reports false if ctx ended first.

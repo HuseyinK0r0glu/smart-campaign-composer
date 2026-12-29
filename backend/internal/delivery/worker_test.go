@@ -159,21 +159,29 @@ func TestLimiterHoldsAcrossWorkers(t *testing.T) {
 	var mu sync.Mutex
 	var used []time.Time
 	var wg sync.WaitGroup
+	missed := 0
+	// A limiter whose slots are always too late must fail the test, not hang it.
+	ctx, stop := context.WithTimeout(bg, time.Minute)
+	defer stop()
 	for range 60 { // independent callers, as if in different processes
 		wg.Go(func() {
 			l := Limiter{pool}
-			for range 4 {
-				s, err := l.Reserve(bg, "sms")
+			for sent := 0; sent < 4; {
+				s, err := l.Reserve(ctx, "sms")
 				if err != nil {
 					t.Error(err)
 					return
 				}
-				sleep(bg, time.Until(s.Due))
-				if now := time.Now(); !s.Expired() {
-					mu.Lock()
+				sleep(ctx, time.Until(s.Due))
+				now := time.Now()
+				mu.Lock()
+				if s.Expired() { // take a new one, as the worker does
+					missed++
+				} else {
 					used = append(used, now)
-					mu.Unlock()
+					sent++
 				}
+				mu.Unlock()
 			}
 		})
 	}
@@ -186,12 +194,40 @@ func TestLimiterHoldsAcrossWorkers(t *testing.T) {
 		}
 		peak = max(peak, i-from+1)
 	}
-	t.Logf("%d slots used, peak %d/s", len(used), peak)
+	t.Logf("%d slots used, %d too late, peak %d/s", len(used), missed, peak)
 	if peak > 100 {
 		t.Errorf("peak %d/s", peak)
 	}
-	if len(used) < 200 || peak < 80 {
-		t.Errorf("limiter wastes capacity: %d slots, peak %d/s", len(used), peak)
+	if len(used) != 240 {
+		t.Errorf("%d of 240 requests got a slot they could use", len(used))
+	}
+}
+
+// The limiter must not waste capacity: slots are handed out 90 to the second.
+// This is read from the database clock while the channel is paused, so that the
+// speed of the machine running the test plays no part.
+func TestLimiterHandsOutSlotsAtTheFullRate(t *testing.T) {
+	pool := dbtest.New(t)
+	l := Limiter{pool}
+	if err := l.Pause(bg, "sms", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 180 {
+		wg.Go(func() {
+			if _, err := l.Reserve(bg, "sms"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	var seconds float64
+	if err := pool.QueryRow(bg, `SELECT extract(epoch FROM next_slot - paused_until)::float8
+		FROM channel_limits WHERE channel = 'sms'`).Scan(&seconds); err != nil {
+		t.Fatal(err)
+	}
+	if seconds < 1.999 || seconds > 2.001 {
+		t.Errorf("180 slots take %.4f s, want 2 s", seconds)
 	}
 }
 

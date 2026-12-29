@@ -19,6 +19,13 @@ services:
     command: ["mockprovider"]
     environment:
       LOG_LEVEL: &log ${LOG_LEVEL:-info} # debug shows every message
+    # Marks the container unhealthy; Compose does not restart it for that.
+    healthcheck: &health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
 
   api:
@@ -51,6 +58,7 @@ services:
       mock-provider: { condition: service_started }
     deploy:
       replicas: 2
+    healthcheck: *health # fails while the database cannot be reached
     stop_grace_period: 15s
     restart: unless-stopped
 

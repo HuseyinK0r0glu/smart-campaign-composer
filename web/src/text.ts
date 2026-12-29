@@ -50,3 +50,19 @@ const locale = () => (getLang() === 'tr' ? 'tr-TR' : 'en-GB')
 export const num = (n: number) => n.toLocaleString(locale())
 export const when = (iso: string) =>
   new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+
+/** A date in full, for a time that can be months away. */
+export const fullDate = (at: Date) =>
+  at.toLocaleString(locale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** The time zone of this browser at that moment, such as "Europe/Istanbul, GMT+3". */
+export function zone(at: Date): string {
+  const offset = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'shortOffset' }).formatToParts(at).find((p) => p.type === 'timeZoneName')!.value
+  return `${Intl.DateTimeFormat().resolvedOptions().timeZone}, ${offset}`
+}
+
+/** The value of a datetime-local input, which is always in the browser's time zone. */
+export function localInput(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`
+}

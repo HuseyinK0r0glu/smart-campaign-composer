@@ -15,7 +15,7 @@ afterEach(() => { cleanup(); setLang('en'); vi.unstubAllGlobals() })
 const base: Campaign = {
   id: 'c1', brief: 'Izmir campaign', status: 'draft', llm: 'mock', message: '', analysis: { language: 'en', channels: ['sms'], notes: [] },
   channels: ['sms'], language_mode: 'single', texts: [{ language: 'en', content: { sms_body: 'Hi', email_subject: '', email_body: '' } }], version: 1,
-  created_at: '2026-01-01T00:00:00Z', approved_at: null, completed_at: null, rule_text: [['lives in Izmir']],
+  created_at: '2026-01-01T00:00:00Z', approved_at: null, scheduled_at: null, start_problem: null, completed_at: null, rule_text: [['lives in Izmir']],
   audience: { matched: 5, sms: 3, email: 2, none: 0, groups: [{ language: 'en', sms: 3, email: 2, longest: { first_name: 'Ali', last_name: 'Kaya', city: 'Izmir' }, sample: [] }] }, issues: [],
 }
 const row: Message = { id: 'm1', user_id: 7, name: 'Ali Kaya', language: 'en', channel: 'sms', recipient: '+90', status: 'sent', attempts: 1, error: '', consent: true, updated_at: '' }
@@ -122,7 +122,7 @@ test('the campaign list is filtered and sorted by the server', async () => {
   vi.stubGlobal('fetch', async (url: string) => {
     if (url === '/api/meta') return Response.json({ llm: 'mock', mock: true })
     asked.push(url.split('?')[1] ?? '')
-    const campaigns = url.includes('q=x') ? [] : [{ id: 'c1', brief: 'Izmir campaign', status: 'completed', created_at: base.created_at, total: 5, sent: 4 }]
+    const campaigns = url.includes('q=x') ? [] : [{ id: 'c1', brief: 'Izmir campaign', status: 'completed', created_at: base.created_at, scheduled_at: null, total: 5, sent: 4 }]
     return Response.json({ campaigns, counts: { completed: 1, draft: 2 }, page_size: 25 })
   })
   await open('/campaigns')
@@ -143,4 +143,31 @@ test('the campaign list is filtered and sorted by the server', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
   await screen.findByRole('link', { name: 'Izmir campaign' })
   expect(asked.at(-1)).toBe('')
+})
+
+test('a scheduled campaign shows its time and zone, and can be cancelled into a draft', async () => {
+  const at = new Date(Date.now() + 86_400_000)
+  let cancelled: unknown
+  backend({
+    'GET /api/campaigns/c1': () => Response.json({ ...base, status: 'scheduled', scheduled_at: at.toISOString() }),
+    'POST /api/campaigns/c1/cancel': (init) => { cancelled = JSON.parse(String(init?.body)); return Response.json({ ...base, version: 2 }) },
+  })
+  await open('/campaigns/c1')
+  await screen.findByText(/Sending starts on/)
+  screen.getByText(new RegExp(`${Intl.DateTimeFormat().resolvedOptions().timeZone}, GMT`))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel and edit' }))
+  await screen.findByRole('button', { name: 'Approve and send' })
+  expect(cancelled).toEqual({ version: 1 })
+})
+
+test('cancelling too late is explained', async () => {
+  let started = false
+  backend({
+    'GET /api/campaigns/c1': () => Response.json({ ...base, status: 'scheduled', scheduled_at: '2026-01-01T00:00:00Z' }),
+    'POST /api/campaigns/c1/cancel': () => { started = true; return Response.json({ error: 'Sending has already started.' }, { status: 409 }) },
+  })
+  await open('/campaigns/c1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel and edit' }))
+  await screen.findByText('Sending has already started.')
+  expect(started).toBe(true)
 })

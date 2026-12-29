@@ -107,6 +107,7 @@ button:disabled { cursor: not-allowed; }
 .status-needs_input { background: #ffe7b8; color: var(--amber-text); }
 .status-draft { background: #ffdccd; color: #9c2a10; }
 .status-composing { background: #e4dcd1; color: var(--ink); }
+.status-scheduled { background: var(--paper); border-color: var(--ink); color: var(--ink); }
 .status-sending { background: var(--night); color: var(--sand); }
 .status-sending .icon { color: var(--mint); animation: pulse 1.4s ease-in-out infinite; }
 .status-composing .icon { animation: spin 2.4s linear infinite; }
@@ -238,6 +239,11 @@ input[role='switch']:disabled { opacity: 0.55; cursor: not-allowed; }
 .approve .secondary { background: transparent; color: var(--sand); border-color: #7d757e; }
 .approve .secondary:hover:not(:disabled) { border-color: var(--sand); }
 .approve :focus-visible { outline-color: var(--mint); }
+.when { display: grid; gap: 0.375rem; }
+.when label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; font-weight: 600; }
+.when input { color-scheme: dark; background: #2a272c; color: var(--sand); border: 1px solid #7d757e; border-radius: 8px; padding: 0.375rem 0.625rem; }
+.when p { font-size: 0.875rem; max-width: 60ch; }
+.not-started { margin-bottom: 1.25rem; }
 .saved { color: #a8a2a0; margin-left: 1rem; font-size: 0.875rem; }
 .actions { display: flex; gap: 0.625rem; }
 
@@ -252,6 +258,14 @@ input[role='switch']:disabled { opacity: 0.55; cursor: not-allowed; }
 .skeleton.rows { height: 14rem; background: repeating-linear-gradient(var(--sand-line) 0 3.25rem, transparent 3.25rem 3.75rem); }
 .skeleton::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(239 235 228 / 0.75), transparent); animation: sweep 1.5s linear infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+.scheduled h2 { margin-bottom: 0.25rem; }
+.scheduled .zone { color: #b8b1ab; font-variant-numeric: tabular-nums; margin-bottom: 1.25rem; }
+.scheduled p { max-width: 62ch; }
+.scheduled .error { color: #ff9b85; margin-top: 0.75rem; }
+.scheduled .secondary { margin-top: 1.25rem; background: transparent; color: var(--sand); border-color: #7d757e; }
+.scheduled .secondary:hover:not(:disabled) { border-color: var(--sand); }
+.scheduled :focus-visible { outline-color: var(--mint); }
 
 /* Delivery */
 .field-panel { background: var(--night); color: var(--sand); border-radius: 22px; padding: 1.75rem; }

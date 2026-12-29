@@ -260,8 +260,12 @@ func (w *Worker) settleUnsent(ctx context.Context, m Message, status, reason str
 	return w.settle(ctx, m, status, "", reason)
 }
 
-// settle stores and reports the final status of a message.
+// settle stores and reports the final status of a message. The write has a time
+// limit of its own: ctx may have been used up by a slow lookup, and a lost final
+// status means that the message is sent again when its lease runs out.
 func (w *Worker) settle(ctx context.Context, m Message, status, providerID, reason string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTime)
+	defer cancel()
 	w.tally.add(m.Channel, status)
 	if status == "failed" || status == "unknown" {
 		slog.Warn("gave up on a message", "campaign", m.Campaign, "message", m.ID, "channel", m.Channel, "status", status, "reason", reason, "attempts", m.Attempts)

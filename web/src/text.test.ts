@@ -18,7 +18,9 @@ test('Turkish copy uses the Turkish fallback and city names', () => {
 
 test('error codes are worded in the interface language', () => {
   expect(messageError('http_503 unconfirmed')).toBe('The provider returned HTTP 503; delivery could not be confirmed')
+  expect(messageError('interrupted unconfirmed')).toBe('Sending was interrupted several times; delivery could not be confirmed')
   setLang('tr')
+  expect(messageError('interrupted')).toBe('Gönderim birkaç kez yarıda kesildi')
   expect(messageError('no_answer')).toBe('Sağlayıcıdan yanıt alınamadı')
   setLang('en')
   expect(messageError('Text from before')).toBe('Text from before')

@@ -175,6 +175,7 @@ test('cancelling too late is explained', async () => {
 
 test('an A/B test shows delivery per variant and claims no winner', async () => {
   backend({ 'GET /api/campaigns/c1': () => Response.json({ ...base, status: 'completed', ab_test: true, audience: null }), 'GET /api/campaigns/c1/messages': () => Response.json([]) })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('EventSource', class {
     addEventListener(_: string, f: (e: object) => void) {
       const variants = [{ variant: 'a', people: 2, counts: { sms: { sent: 1, skipped: 1 } } }, { variant: 'b', people: 1, counts: { sms: { sent: 1 } } }]

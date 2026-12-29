@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -260,7 +261,8 @@ func decodeStrict(s string, v any) error {
 	if err := d.Decode(v); err != nil {
 		return fmt.Errorf("the response is not valid JSON: %w", err)
 	}
-	if d.More() {
+	// Not d.More(): it reports false for a closing bracket, so {"a":1}} would pass.
+	if _, err := d.Token(); err != io.EOF {
 		return errors.New("the response has trailing data")
 	}
 	return nil

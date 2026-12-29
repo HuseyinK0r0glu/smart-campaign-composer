@@ -39,10 +39,19 @@ type Draft struct {
 // Key tells the texts of one campaign apart.
 type Key struct {
 	Language string `json:"language"`
+	Variant  string `json:"variant,omitempty"` // of an A/B test; empty without one
 }
 
+// Variants of an A/B test.
+var Variants = []string{"a", "b"}
+
 // Prefix is what the model's output fields of this text start with.
-func (k Key) Prefix() string { return k.Language + "_" }
+func (k Key) Prefix() string {
+	if k.Variant != "" {
+		return k.Variant + "_" + k.Language + "_"
+	}
+	return k.Language + "_"
+}
 
 // Text is the copy for one part of the audience.
 type Text struct {
@@ -180,6 +189,26 @@ var (
 	// 5,000 and 5.000 mean 5000, but 5.5 stays 5.5
 	thousands = regexp.MustCompile(`[.,](\d{3})\b`)
 )
+
+// SameVariants warns when the two sides of an A/B test say the same thing on a
+// channel, because such a test cannot show anything.
+func SameVariants(texts []Text, targets []Target) []Issue {
+	issues := []Issue{}
+	for _, t := range targets {
+		if t.Variant != Variants[1] {
+			continue
+		}
+		b, a := Find(texts, t.Key), Find(texts, Key{t.Language, Variants[0]})
+		m := i18n.New("Variants A and B are the same here, so the test compares nothing.")
+		if slices.Contains(t.Channels, SMS) && a.SMSBody == b.SMSBody {
+			issues = append(issues, Issue{Key: t.Key, Field: "sms_body", Message: m})
+		}
+		if slices.Contains(t.Channels, Email) && a.EmailSubject == b.EmailSubject && a.EmailBody == b.EmailBody {
+			issues = append(issues, Issue{Key: t.Key, Field: "email_body", Message: m})
+		}
+	}
+	return issues
+}
 
 // Links returns the links in a draft.
 func (d Draft) Links() []string {

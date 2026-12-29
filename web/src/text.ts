@@ -1,6 +1,6 @@
 // Client-side mirror of the backend's personalization and length rules, for
 // instant feedback while typing. The backend checks again on save and approval.
-import type { Channel, MessageStatus, Vars } from './api'
+import type { Channel, CopyLanguage, MessageStatus, Variant, Vars } from './api'
 import { getLang, t, type Lang } from './i18n'
 
 export const LIMITS = { sms_body: 160, email_subject: 80, email_body: 5000 } as const
@@ -65,4 +65,14 @@ export function zone(at: Date): string {
 export function localInput(at: Date): string {
   const two = (n: number) => String(n).padStart(2, '0')
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`
+}
+
+/** What tells the texts of one campaign apart. */
+export type Version = { language: CopyLanguage; variant?: Variant }
+export const sameVersion = (a: Version, b: Version) => a.language === b.language && a.variant === b.variant
+export const versionKey = (v: Version) => `${v.variant ?? ''}${v.language}`
+
+/** The name of a version by what differs in its campaign, such as "A · Turkish". Empty for the only one. */
+export function versionName(v: Version, languages: boolean): string {
+  return [v.variant && t().variant(v.variant.toUpperCase()), languages && t().languages[v.language]].filter(Boolean).join(' · ')
 }

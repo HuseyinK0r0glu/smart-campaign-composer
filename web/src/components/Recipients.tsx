@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Message } from '../api'
-import { channelName, messageError, messageStatuses } from '../text'
+import { channelName, messageError, messageStatuses, versionName } from '../text'
 import { useT } from '../i18n'
 
 const PAGE = 50
@@ -64,7 +64,7 @@ export function Recipients({ id, active }: { id: string; active: boolean }) {
               {rows.map((m) => (
                 <tr key={m.id}>
                   <td>{m.name}<small>{m.recipient}</small></td>
-                  <td>{channelName(m.channel)}<small>{t.languages[m.language]}</small></td>
+                  <td>{channelName(m.channel)}<small>{versionName(m, true)}</small></td>
                   <td><span className={`dot k-${m.status}`} />{label(m)}{m.error && messageError(m.error) !== label(m) && <small>{messageError(m.error)}</small>}</td>
                   <td className="n">{m.attempts}</td>
                   <td>{m.consent

@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its outdated run. Every push to main has
+# a group of its own, so none of those runs is cancelled or skipped.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+
+  app:
+    name: docker compose up
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No .env and no API key
+        run: test ! -e .env && test -z "${ANTHROPIC_API_KEY:-}"
+      - run: docker compose up --build --detach --wait --wait-timeout 180
+      - run: ./scripts/check-app.sh http://localhost:8088
+      - name: Container logs
+        if: failure()
+        run: docker compose ps --all; docker compose logs --no-color --timestamps
+      - name: Stop the app
+        if: always()
+        run: docker compose down --volumes

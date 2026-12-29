@@ -36,3 +36,22 @@ After using the app and reading the code I asked for these on 2026-12-27. My ori
 | The page of a single campaign should also look like Insider One | Same band, panels and icons |
 | No contract between frontend and backend; types were written twice | `contracts/openapi.yaml` generates the types of both sides, and `make test` checks them |
 | Reviewers need a script for the test data | `make seed`, and the data is described in `README.md` |
+
+## My code review of 2026-12-29
+
+The eight findings came from my review of the code. The prompt that handed them over was written by Claude Code in session `3df8e416-3b22-5eb4-acc4-a45adc4f67a3`. Claude Code first proved each finding with a failing test and proposed a fix and an alternative; then it stopped for my decision. All eight were real, and I accepted all eight proposed fixes.
+
+| Finding | Result | PR |
+|---|---|---|
+| A slow status lookup leaves no time to store the result, so the message is sent again and again | Separate time limits; the message ends as "unknown" | [#2](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/2) |
+| The lease is not renewed while a message waits through pauses | Renewed, only if still owned | [#4](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/4) |
+| A message that crashes its worker is retried forever | Given up after 5 interrupted requests, after asking the provider | [#6](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/6) |
+| A lost lease goes unnoticed when a result is stored | Logged by id; the message is not counted | [#7](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/7) |
+| A failed repair call throws away the first draft | The draft is kept with its issues; the error is logged | [#8](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/8) |
+| The JSON check accepts `{"a":1}}` | Everything after the first value is rejected | [#9](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/9) |
+| Cleaning a brief joins words at tabs and keeps invisible characters | Tabs become spaces; invisible and direction characters are removed, emoji and Turkish text are kept | [#10](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/10) |
+| One wrong `Retry-After` can stop a channel for a day | Limit of one hour, logged when it cuts. A longer real value is therefore not fully obeyed; `DECISIONS.md` explains it | [#12](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/12) |
+
+Two related bugs came up while the findings were checked, and I accepted their fixes too: when the AI's time limit ran out, the failure itself could not be stored (in #8), and a `Retry-After` number too large to parse was ignored (in #12).
+
+Afterwards, on a fresh clone of `main`, `make test` passed. One campaign went to all users while one of the two workers was killed: 7,459 of 7,459 messages accepted, 0 duplicates, a peak of 94 requests/s per channel, 0 `Retry-After` violations.

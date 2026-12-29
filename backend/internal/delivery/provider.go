@@ -24,8 +24,9 @@ const (
 type result struct {
 	outcome    string
 	providerID string
-	detail     string // a code; the UI words it in the reader's language
-	retryAfter time.Duration
+	detail     string        // a code; the UI words it in the reader's language
+	retryAfter time.Duration // at most maxRetryAfter
+	asked      time.Duration // what the header said
 	hasRetry   bool
 }
 
@@ -68,10 +69,10 @@ func (p Provider) Send(ctx context.Context, m Message) result {
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		d, ok := retryAfter(resp.Header, time.Now())
-		return result{outcome: outcomeThrottled, detail: detail, retryAfter: d, hasRetry: ok}
+		return result{outcome: outcomeThrottled, detail: detail, retryAfter: min(d, maxRetryAfter), asked: d, hasRetry: ok}
 	case resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode >= 500:
 		d, ok := retryAfter(resp.Header, time.Now())
-		return result{outcome: outcomeError, detail: detail, retryAfter: d, hasRetry: ok}
+		return result{outcome: outcomeError, detail: detail, retryAfter: min(d, maxRetryAfter), asked: d, hasRetry: ok}
 	case resp.StatusCode >= 300:
 		return result{outcome: outcomeRejected, detail: detail}
 	}

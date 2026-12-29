@@ -10,9 +10,13 @@ export type CampaignStatus = Schemas['CampaignStatus']
 export type MessageStatus = Schemas['MessageStatus'] | 'retrying'
 export type Field = Schemas['ContentField']
 export type Content = Schemas['Content']
+export type Text = Schemas['Text']
+export type CopyLanguage = Schemas['CopyLanguage']
+export type LanguageMode = Schemas['LanguageMode']
 export type Vars = Schemas['Vars']
 export type Issue = Schemas['Issue']
 export type Audience = Schemas['Audience']
+export type AudienceGroup = Schemas['AudienceGroup']
 export type Analysis = Schemas['Analysis']
 export type Campaign = Schemas['Campaign']
 export type Summary = Schemas['CampaignSummary']
@@ -54,8 +58,8 @@ export const api = {
   meta: () => json<Schemas['Meta']>('GET', '/api/meta'),
   list: (query: string) => json<CampaignList>('GET', `/api/campaigns?${query}`),
   get: (id: string) => json<Campaign>('GET', `/api/campaigns/${id}`),
-  edit: (id: string, version: number, channels: Channel[], content: Content) =>
-    json<Campaign>('PATCH', `/api/campaigns/${id}`, { version, channels, content } satisfies Schemas['EditRequest']),
+  edit: (id: string, version: number, channels: Channel[], texts: Text[]) =>
+    json<Campaign>('PATCH', `/api/campaigns/${id}`, { version, channels, texts } satisfies Schemas['EditRequest']),
   approve: (id: string, version: number) => json<Campaign>('POST', `/api/campaigns/${id}/approve`, { version } satisfies Schemas['ApproveRequest']),
   messages: (id: string, status: string, page: number) =>
     json<Message[]>('GET', `/api/campaigns/${id}/messages?status=${status}&page=${page}`),
@@ -63,6 +67,7 @@ export const api = {
     json<Schemas['Consent']>('PUT', `/api/users/${userId}/consent`, { channel, granted } satisfies Schemas['ConsentRequest']),
 }
 
+export type CreateRequest = Schemas['CreateRequest']
 export type ComposeEvent =
   | { event: 'campaign'; data: Schemas['CreatedEvent'] }
   | { event: 'audience'; data: Schemas['AudienceEvent'] }
@@ -72,8 +77,8 @@ export type ComposeEvent =
   | { event: 'error'; data: Schemas['Error'] }
 
 /** Creates a campaign and reports the AI's work as it streams in. */
-export async function compose(brief: string, on: (e: ComposeEvent) => void): Promise<void> {
-  const res = await request('POST', '/api/campaigns', { brief } satisfies Schemas['CreateRequest'])
+export async function compose(body: CreateRequest, on: (e: ComposeEvent) => void): Promise<void> {
+  const res = await request('POST', '/api/campaigns', body)
   if (!res.body) throw new ApiError(t().offline, 0)
   const parse = sseParser((event, data) => on({ event, data: JSON.parse(data) } as ComposeEvent))
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()

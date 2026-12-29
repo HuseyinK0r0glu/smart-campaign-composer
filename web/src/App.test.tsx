@@ -14,11 +14,11 @@ afterEach(() => { cleanup(); setLang('en'); vi.unstubAllGlobals() })
 
 const base: Campaign = {
   id: 'c1', brief: 'Izmir campaign', status: 'draft', llm: 'mock', message: '', analysis: { language: 'en', channels: ['sms'], notes: [] },
-  channels: ['sms'], content: { sms_body: 'Hi', email_subject: '', email_body: '' }, version: 1,
+  channels: ['sms'], language_mode: 'single', texts: [{ language: 'en', content: { sms_body: 'Hi', email_subject: '', email_body: '' } }], version: 1,
   created_at: '2026-01-01T00:00:00Z', approved_at: null, completed_at: null, rule_text: [['lives in Izmir']],
-  audience: { matched: 5, sms: 3, email: 2, none: 0, longest: { first_name: 'Ali', last_name: 'Kaya', city: 'Izmir' }, sample: [] }, issues: [],
+  audience: { matched: 5, sms: 3, email: 2, none: 0, groups: [{ language: 'en', sms: 3, email: 2, longest: { first_name: 'Ali', last_name: 'Kaya', city: 'Izmir' }, sample: [] }] }, issues: [],
 }
-const row: Message = { id: 'm1', user_id: 7, name: 'Ali Kaya', channel: 'sms', recipient: '+90', status: 'sent', attempts: 1, error: '', consent: true, updated_at: '' }
+const row: Message = { id: 'm1', user_id: 7, name: 'Ali Kaya', language: 'en', channel: 'sms', recipient: '+90', status: 'sent', attempts: 1, error: '', consent: true, updated_at: '' }
 const progress: Progress = { status: 'completed', counts: { sms: { sent: 3 } }, rate: [{ at: '2026-01-01T00:00:00Z', sms: 3, email: 0 }], problems: { throttled: 1 } }
 
 function backend(routes: Record<string, (init?: RequestInit) => Response>) {
@@ -38,14 +38,21 @@ test('a brief streams into a reviewable draft', async () => {
   const events: [string, unknown][] = [
     ['campaign', { id: 'c1' }],
     ['audience', { analysis: { channels: ['sms'], notes: [] }, rule_text: base.rule_text, audience: base.audience }],
-    ['delta', { field: 'sms_body', text: 'Hi' }],
+    ['delta', { language: 'en', field: 'sms_body', text: 'Hi' }],
     ['done', base],
   ]
-  backend({ 'POST /api/campaigns': () => new Response(events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('')) })
+  let asked: unknown
+  backend({ 'POST /api/campaigns': (init) => {
+    asked = JSON.parse(String(init?.body))
+    return new Response(events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join(''))
+  } })
   await open('/')
   await userEvent.type(screen.getByLabelText('Your campaign request'), 'Share the news with users in Izmir')
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: /One for everyone/ }).checked).toBe(true)
+  await userEvent.click(screen.getByRole('radio', { name: /Each recipient/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Prepare campaign' }))
   await screen.findByRole('button', { name: 'Approve and send' })
+  expect(asked).toEqual({ brief: 'Share the news with users in Izmir', language_mode: 'recipient' })
   screen.getByText('lives in Izmir')
   expect(screen.getByLabelText<HTMLTextAreaElement>('SMS text').value).toBe('Hi')
 })

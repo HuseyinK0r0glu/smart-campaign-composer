@@ -51,7 +51,7 @@ services:
       mock-provider: { condition: service_started }
     deploy:
       replicas: 2
-    stop_grace_period: 15s
+    stop_grace_period: 25s # a request in flight is settled within 20 s
     restart: unless-stopped
 
   web:

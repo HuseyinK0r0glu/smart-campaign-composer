@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"math"
 	"net/http"
 	"testing"
 	"time"
@@ -22,7 +23,9 @@ func TestRetryAfter(t *testing.T) {
 		"missing":             {"", "", 0, false},
 		"negative":            {"-1", "", 0, false},
 		"garbage":             {"soon", "", 0, false},
-		"absurdly long":       {"999999999", "", 24 * time.Hour, true},
+		"above the limit":     {"86400", "", 24 * time.Hour, true},
+		"too large a number":  {"99999999999999999999", "", math.MaxInt64 / time.Second * time.Second, true},
+		"too small a number":  {"-99999999999999999999", "", 0, false},
 	}
 	for name, c := range cases {
 		h := http.Header{}

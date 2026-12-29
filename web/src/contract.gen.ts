@@ -70,8 +70,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Repeating the approval of the same version succeeds without sending again. */
+        /** @description Repeating the approval of the same version, for the same time, succeeds without sending again. */
         post: operations["approveCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/campaigns/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CampaignId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Takes a scheduled campaign back to a draft with a new version. Once sending
+         *     has started the answer is 409. Repeating a cancellation that worked succeeds.
+         */
+        post: operations["cancelCampaign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -138,7 +160,12 @@ export interface components {
         /** @enum {string} */
         Channel: "sms" | "email";
         /** @enum {string} */
-        CampaignStatus: "composing" | "draft" | "needs_input" | "failed" | "sending" | "completed";
+        CampaignStatus: "composing" | "draft" | "needs_input" | "failed" | "scheduled" | "sending" | "completed";
+        /**
+         * @description Why a scheduled campaign did not start: nobody left to send to, or a text that breaks a rule for the audience of that moment.
+         * @enum {string}
+         */
+        StartProblem: "nobody" | "content";
         /**
          * @description status orders by how much a campaign needs the marketer.
          * @enum {string}
@@ -234,10 +261,16 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             approved_at: string | null;
+            /**
+             * Format: date-time
+             * @description When sending was asked to start; null for right away
+             */
+            scheduled_at: string | null;
+            start_problem: components["schemas"]["StartProblem"] | null;
             /** Format: date-time */
             completed_at: string | null;
             rule_text: components["schemas"]["RuleText"];
-            /** @description Only for a draft */
+            /** @description Only for a draft or a scheduled campaign */
             audience: components["schemas"]["Audience"] | null;
             issues: components["schemas"]["Issue"][];
         };
@@ -248,6 +281,8 @@ export interface components {
             status: components["schemas"]["CampaignStatus"];
             /** Format: date-time */
             created_at: string;
+            /** Format: date-time */
+            scheduled_at: string | null;
             /** @description Messages */
             total: number;
             sent: number;
@@ -310,6 +345,14 @@ export interface components {
             texts: components["schemas"]["Text"][];
         };
         ApproveRequest: {
+            version: number;
+            /**
+             * Format: date-time
+             * @description A time in the future with its UTC offset; send right away when missing
+             */
+            scheduled_at?: string | null;
+        };
+        CancelRequest: {
             version: number;
         };
         ConsentRequest: {
@@ -504,7 +547,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The campaign is being sent */
+            /** @description The campaign is being sent or is scheduled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -515,6 +558,33 @@ export interface operations {
             };
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    cancelCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CampaignId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelRequest"];
+            };
+        };
+        responses: {
+            /** @description The draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campaign"];
+                };
+            };
+            409: components["responses"]["Problem"];
         };
     };
     streamProgress: {

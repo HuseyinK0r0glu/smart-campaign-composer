@@ -165,7 +165,7 @@ func owned(tag pgconn.CommandTag, err error) error {
 // Completed is a campaign that has just been closed.
 type Completed struct {
 	ID              uuid.UUID
-	Seconds         float64 // since approval
+	Seconds         float64 // since the messages were queued
 	Messages, Sent  int
 	Skipped, Failed int
 	Unknown         int
@@ -179,7 +179,7 @@ func (q Queue) CompleteCampaigns(ctx context.Context) ([]Completed, error) {
 		UPDATE campaigns c SET status = 'completed', completed_at = now(), updated_at = now()
 		WHERE status = 'sending' AND NOT EXISTS (
 			SELECT 1 FROM messages m WHERE m.campaign_id = c.id AND m.status IN ('queued', 'sending'))
-		RETURNING c.id, c.completed_at - COALESCE(c.approved_at, c.completed_at) AS took)
+		RETURNING c.id, c.completed_at - COALESCE(c.started_at, c.completed_at) AS took)
 		SELECT d.id, extract(epoch FROM d.took)::float8, count(m.id), count(*) FILTER (WHERE m.status = 'sent'),
 		       count(*) FILTER (WHERE m.status = 'skipped'), count(*) FILTER (WHERE m.status = 'failed'), count(*) FILTER (WHERE m.status = 'unknown')
 		FROM done d LEFT JOIN messages m ON m.campaign_id = d.id GROUP BY d.id, d.took`)

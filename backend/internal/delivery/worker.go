@@ -1,4 +1,4 @@
-// Package delivery sends queued messages: a Postgres-backed queue, a rate limiter
+// Package delivery starts scheduled campaigns and sends queued messages: a Postgres-backed queue, a rate limiter
 // shared by all workers, the provider client and the retry policy.
 //
 // Guarantee: a message is requested at least once and, because every attempt
@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/content"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,13 +23,14 @@ import (
 )
 
 const (
-	concurrency  = 32 // messages in flight per channel and worker
-	pollInterval = 200 * time.Millisecond
-	maxAttempts  = 5
-	maxThrottles = 50
-	maxCrashes   = 5                // workers that may stop during a request for the same message
-	maxSlotWait  = 10 * time.Second // hand the message back rather than hold it longer
-	settleTime   = 5 * time.Second
+	concurrency   = 32 // messages in flight per channel and worker
+	pollInterval  = 200 * time.Millisecond
+	maxAttempts   = 5
+	maxThrottles  = 50
+	maxCrashes    = 5                // workers that may stop during a request for the same message
+	maxSlotWait   = 10 * time.Second // hand the message back rather than hold it longer
+	startInterval = time.Second      // how late a scheduled campaign can start
+	settleTime    = 5 * time.Second
 )
 
 var (
@@ -59,6 +61,14 @@ func (w *Worker) Run(ctx context.Context) {
 	for _, ch := range content.Channels {
 		wg.Go(func() { w.runChannel(ctx, ch) })
 	}
+	wg.Go(func() {
+		campaigns := campaign.Store{DB: w.queue.DB}
+		for sleep(ctx, startInterval) {
+			if err := campaigns.StartDue(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("start scheduled campaigns", "err", err)
+			}
+		}
+	})
 	wg.Go(func() {
 		for sleep(ctx, time.Second) {
 			done, err := w.queue.CompleteCampaigns(ctx)

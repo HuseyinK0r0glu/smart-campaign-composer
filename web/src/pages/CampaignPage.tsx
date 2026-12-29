@@ -6,6 +6,7 @@ import { BriefForm } from '../components/BriefForm'
 import { Delivery } from '../components/Delivery'
 import { Drafting } from '../components/Drafting'
 import { Review } from '../components/Review'
+import { Scheduled } from '../components/Scheduled'
 import { Icon } from '../components/Icon'
 import { Status } from '../components/Status'
 import { useCompose } from '../compose'
@@ -87,6 +88,7 @@ function CampaignView({ id }: { id: string }) {
             <div className="stage">
               {status === 'composing' && <Drafting live={live} />}
               {status === 'draft' && campaign && <Review campaign={campaign} onChange={setLoaded} />}
+              {status === 'scheduled' && campaign && <Scheduled campaign={campaign} onChange={setLoaded} reload={load} />}
               {(status === 'sending' || status === 'completed') && campaign && <Delivery campaign={campaign} onFinished={load} />}
             </div>
           </div>

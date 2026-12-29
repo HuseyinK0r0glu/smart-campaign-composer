@@ -253,6 +253,43 @@ func TestBadRequests(t *testing.T) {
 	}
 }
 
+// Schedule, look, cancel and send, as the UI does it.
+func TestScheduleOverHTTP(t *testing.T) {
+	pool := dbtest.New(t)
+	dbtest.User(t, pool, "Ali", "Ankara", true, true)
+	c := start(t, pool, llm.Mock{})
+	d, _ := c.compose("Share the news with all users")
+	path := "/api/campaigns/" + d.Id.String()
+	type m = map[string]any
+	var body m
+	if code := c.do("POST", path+"/approve", m{"version": 1, "scheduled_at": "2020-01-01T10:00:00Z"}, &body); code != 422 || body["error"] != "Choose a sending time in the future." {
+		t.Fatal(code, body)
+	}
+	if code := c.do("POST", path+"/approve", m{"version": 1, "scheduled_at": "tomorrow"}, nil); code != 400 {
+		t.Fatal(code)
+	}
+	at := time.Now().Add(48 * time.Hour).Truncate(time.Second)
+	if code := c.do("POST", path+"/approve", m{"version": 1, "scheduled_at": at.In(time.FixedZone("", 3*3600)).Format(time.RFC3339)}, &d); code != 200 {
+		t.Fatal(code)
+	}
+	if d.Status != campaign.Scheduled || !d.ScheduledAt.Equal(at) || d.Audience == nil || d.Audience.Sms != 1 {
+		t.Fatalf("%+v", d)
+	}
+	if ev := c.events("GET", path+"/progress", nil); len(ev) != 1 { // nothing to follow yet
+		t.Fatal(ev)
+	}
+	if code := c.do("POST", path+"/cancel", m{"version": 1}, &d); code != 200 || d.Status != campaign.Draft || d.Version != 2 || d.ScheduledAt != nil {
+		t.Fatalf("%d %+v", code, d)
+	}
+	if code := c.do("POST", path+"/approve", m{"version": 2}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	c.lang = "tr"
+	if code := c.do("POST", path+"/cancel", m{"version": 2}, &body); code != 409 || !strings.Contains(body["error"].(string), "iptal edilemez") {
+		t.Fatal(code, body)
+	}
+}
+
 func sms(lang, body string) []contract.Text {
 	return []contract.Text{{Language: contract.CopyLanguage(lang), Content: contract.Content{SmsBody: body}}}
 }

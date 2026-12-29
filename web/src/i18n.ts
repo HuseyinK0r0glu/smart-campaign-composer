@@ -36,7 +36,7 @@ const en = {
   periods: [['', 'Any time'], ['1', 'Last 24 hours'], ['7', 'Last 7 days'], ['30', 'Last 30 days']],
   listColumns: { brief: 'Brief', status: 'Status', messages: 'Messages', date: 'Created' },
   status: {
-    composing: 'Preparing', draft: 'Awaiting approval', needs_input: 'Needs input', failed: 'Could not prepare', sending: 'Sending', completed: 'Completed',
+    composing: 'Preparing', draft: 'Awaiting approval', needs_input: 'Needs input', failed: 'Could not prepare', sending: 'Sending', completed: 'Completed', scheduled: 'Scheduled',
   } as Record<CampaignStatus, string>,
 
   audience: 'Audience', matched: 'people matched', or: 'or', consent: 'Contact consent',
@@ -54,6 +54,16 @@ const en = {
   fixFirst: 'Fix the marked problems before approving.', nobody: 'Nobody has consented to the selected channel.',
   count: (n: string) => `${n} messages`, saving: 'Saving…', saved: 'Changes saved', cancel: 'Cancel', starting: 'Starting…',
   send: (n: string) => `Send ${n} messages`, approve: 'Approve and send',
+  schedule: 'Schedule', sendingTime: 'Sending time', scheduleFor: (n: string) => `Schedule ${n} messages`, scheduling: 'Scheduling…',
+  audienceLater: 'The audience is worked out again at that time, so the number can change. You can cancel until then.',
+  notPast: 'Choose a time in the future.',
+  scheduledFor: (date: string) => `Sending starts on ${date}`, startsSoon: 'Starting now…',
+  estimate: (n: string) => `${n} messages with today’s audience.`,
+  cancelSchedule: 'Cancel and edit', cancelling: 'Cancelling…',
+  startProblems: {
+    nobody: 'The scheduled campaign was not sent: at the sending time nobody in the audience could be contacted.',
+    content: 'The scheduled campaign was not sent: at the sending time a text broke a rule, for example because of a longer name in the audience. Check the texts and approve again.',
+  },
   insert: 'Insert:', insertInto: (variable: string, field: string) => `Insert ${variable} into ${field}`,
   variables: { first_name: 'First name', last_name: 'Last name', city: 'City' },
   over: (n: string) => `${n} characters over the limit.`, longest: 'Length is counted with the longest value in the audience',
@@ -110,7 +120,7 @@ const tr: typeof en = {
   periods: [['', 'Tüm zamanlar'], ['1', 'Son 24 saat'], ['7', 'Son 7 gün'], ['30', 'Son 30 gün']],
   listColumns: { brief: 'Brief', status: 'Durum', messages: 'Mesajlar', date: 'Oluşturulma' },
   status: {
-    composing: 'Hazırlanıyor', draft: 'Onay bekliyor', needs_input: 'Bilgi gerekiyor', failed: 'Hazırlanamadı', sending: 'Gönderiliyor', completed: 'Tamamlandı',
+    composing: 'Hazırlanıyor', draft: 'Onay bekliyor', needs_input: 'Bilgi gerekiyor', failed: 'Hazırlanamadı', sending: 'Gönderiliyor', completed: 'Tamamlandı', scheduled: 'Planlandı',
   },
 
   audience: 'Kitle', matched: 'kişi eşleşti', or: 'ya da', consent: 'İletişim izni',
@@ -128,6 +138,16 @@ const tr: typeof en = {
   fixFirst: 'Onaylamadan önce işaretli sorunları gider.', nobody: 'Seçili kanala izin veren kimse yok.',
   count: (n) => `${n} mesaj`, saving: 'Kaydediliyor…', saved: 'Değişiklikler kaydedildi', cancel: 'Vazgeç', starting: 'Başlatılıyor…',
   send: (n) => `${n} mesajı gönder`, approve: 'Onayla ve gönder',
+  schedule: 'Planla', sendingTime: 'Gönderim zamanı', scheduleFor: (n) => `${n} mesajı planla`, scheduling: 'Planlanıyor…',
+  audienceLater: 'Kitle o anda yeniden hesaplanır, bu yüzden sayı değişebilir. O zamana kadar iptal edebilirsin.',
+  notPast: 'Gelecekte bir zaman seç.',
+  scheduledFor: (date) => `Gönderim ${date} tarihinde başlayacak`, startsSoon: 'Şimdi başlıyor…',
+  estimate: (n) => `Bugünkü kitleyle ${n} mesaj.`,
+  cancelSchedule: 'İptal et ve düzenle', cancelling: 'İptal ediliyor…',
+  startProblems: {
+    nobody: 'Planlanan kampanya gönderilmedi: gönderim anında kitlede ulaşılabilecek kimse yoktu.',
+    content: 'Planlanan kampanya gönderilmedi: gönderim anında bir metin kurala uymadı, örneğin kitleye daha uzun isimli biri girdi. Metinleri kontrol edip yeniden onayla.',
+  },
   insert: 'Ekle:', insertInto: (variable, field) => `${field} alanına ${variable} ekle`,
   variables: { first_name: 'Ad', last_name: 'Soyad', city: 'Şehir' },
   over: (n) => `${n} karakter fazla.`, longest: 'Uzunluk, kitledeki en uzun değerle hesaplanır',

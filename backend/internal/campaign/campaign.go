@@ -27,6 +27,7 @@ const (
 	Draft      = contract.CampaignStatusDraft
 	NeedsInput = contract.CampaignStatusNeedsInput
 	Failed     = contract.CampaignStatusFailed
+	Scheduled  = contract.CampaignStatusScheduled
 	Sending    = contract.CampaignStatusSending
 	Completed  = contract.CampaignStatusCompleted
 )
@@ -39,6 +40,9 @@ var (
 	ErrNotFound = i18n.New("campaign not found")
 	ErrVersion  = i18n.New("the campaign changed while you were viewing it, refresh the page and check the latest version")
 	ErrState    = i18n.New("the campaign is not in the right state for this action")
+	ErrStarted  = i18n.New("sending has already started, it can no longer be cancelled")
+	ErrPast     = i18n.New("choose a sending time in the future")
+	ErrFar      = i18n.New("the sending time can be at most a year away")
 	ErrTexts    = i18n.New("every version of the copy has to be sent back")
 	ErrNobody   = i18n.New("nobody in this audience has consented to the selected channels")
 )
@@ -71,6 +75,8 @@ type Campaign struct {
 	Version      int
 	CreatedAt    time.Time
 	ApprovedAt   *time.Time
+	ScheduledAt  *time.Time // null: sent right after approval
+	StartProblem *contract.StartProblem
 	CompletedAt  *time.Time
 }
 
@@ -195,13 +201,13 @@ func (s Store) Create(ctx context.Context, n New) (uuid.UUID, error) {
 	return id, err
 }
 
-const columns = `id, brief, status, llm, message, analysis, channels, language_mode, texts, added_links, version, created_at, approved_at, completed_at`
+const columns = `id, brief, status, llm, message, analysis, channels, language_mode, texts, added_links, version, created_at, approved_at, scheduled_at, start_problem, completed_at`
 
 func scan(row pgx.CollectableRow) (Campaign, error) {
 	var c Campaign
 	var analysis, texts []byte
 	err := row.Scan(&c.ID, &c.Brief, &c.Status, &c.LLM, &c.Message, &analysis, &c.Channels,
-		&c.LanguageMode, &texts, &c.AddedLinks, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.CompletedAt)
+		&c.LanguageMode, &texts, &c.AddedLinks, &c.Version, &c.CreatedAt, &c.ApprovedAt, &c.ScheduledAt, &c.StartProblem, &c.CompletedAt)
 	if err == nil && analysis != nil {
 		err = json.Unmarshal(analysis, &c.Analysis)
 	}
@@ -348,7 +354,19 @@ func (s Store) Audience(ctx context.Context, rule segment.Rule, plan Plan) (Audi
 // and repeating the approval of the same version reports success without queuing
 // anything again. The unique key on messages is the backstop.
 func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
-	queued := map[string]int{}
+	return s.approve(ctx, id, version, nil)
+}
+
+// Schedule approves a campaign to be started by a worker at a later time. The
+// content is checked now, and again with the audience of that moment.
+func (s Store) Schedule(ctx context.Context, id uuid.UUID, version int, at time.Time) error {
+	at = at.UTC().Truncate(time.Microsecond) // what the database can hold
+	return s.approve(ctx, id, version, &at)
+}
+
+func (s Store) approve(ctx context.Context, id uuid.UUID, version int, at *time.Time) error {
+	var queued map[string]int
+	repeated := false
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		c, err := get(ctx, tx, id, "FOR UPDATE")
 		if err != nil {
@@ -358,54 +376,97 @@ func (s Store) Approve(ctx context.Context, id uuid.UUID, version int) error {
 			return ErrVersion
 		}
 		switch c.Status {
-		case Sending, Completed:
+		case Scheduled, Sending, Completed:
+			if !sameTime(at, c.ScheduledAt) {
+				return ErrState // approved before, but for another time
+			}
+			repeated = true
 			return nil
 		case Draft:
 		default:
 			return ErrState
 		}
-		recipients, groups, err := loadRecipients(ctx, tx, c)
+		recipients, err := prepare(ctx, tx, c)
 		if err != nil {
 			return err
 		}
-		if len(recipients) == 0 {
-			return ErrNobody
-		}
-		if issues := c.Issues(groups); content.Blocking(issues) {
-			return InvalidError{issues}
-		}
-		var rows [][]any
-		clear(queued)
-		for _, r := range recipients {
-			text := content.Find(c.Texts, r.key)
-			render := func(s string) string { return content.Render(s, r.vars, r.key.Language) }
-			add := func(channel, to, subject, body string) {
-				queued[channel]++
-				rows = append(rows, []any{uuid.Must(uuid.NewV7()), id, r.id, channel, to, r.key.Language, render(subject), render(body)})
-			}
-			if r.sms {
-				add(content.SMS, r.phone, "", text.SMSBody)
-			}
-			if r.email {
-				add(content.Email, r.address, text.EmailSubject, text.EmailBody)
-			}
-		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"messages"},
-			[]string{"id", "campaign_id", "user_id", "channel", "recipient", "language", "subject", "body"}, pgx.CopyFromRows(rows)); err != nil {
+		if at == nil {
+			queued, err = queue(ctx, tx, c, recipients)
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = now(), updated_at = now() WHERE id = $1`, id)
+		var past, far bool // on the clock the workers go by
+		if err := tx.QueryRow(ctx, `SELECT $1::timestamptz <= clock_timestamp(), $1::timestamptz > clock_timestamp() + interval '1 year'`, *at).Scan(&past, &far); err != nil {
+			return err
+		}
+		if past {
+			return ErrPast
+		}
+		if far {
+			return ErrFar
+		}
+		_, err = tx.Exec(ctx, `UPDATE campaigns SET status = 'scheduled', scheduled_at = $2, approved_at = now(), start_problem = NULL, updated_at = now()
+			WHERE id = $1`, id, *at)
 		return err
 	})
 	switch {
 	case err != nil:
 		slog.InfoContext(ctx, "approval not accepted", "campaign", id, "version", version, "reason", err)
-	case len(queued) == 0:
+	case repeated:
 		slog.InfoContext(ctx, "approval repeated, nothing queued again", "campaign", id, "version", version)
+	case at != nil:
+		slog.InfoContext(ctx, "campaign approved and scheduled", "campaign", id, "version", version, "at", *at)
 	default:
 		slog.InfoContext(ctx, "campaign approved, messages queued", "campaign", id, "version", version, "sms", queued[content.SMS], "email", queued[content.Email])
 	}
 	return err
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
+}
+
+// prepare finds who a campaign goes to at this moment and checks every text
+// with them. The caller holds the lock on the campaign.
+func prepare(ctx context.Context, tx pgx.Tx, c Campaign) ([]recipient, error) {
+	recipients, groups, err := loadRecipients(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	if len(recipients) == 0 {
+		return nil, ErrNobody
+	}
+	if issues := c.Issues(groups); content.Blocking(issues) {
+		return nil, InvalidError{issues}
+	}
+	return recipients, nil
+}
+
+// queue writes the messages and marks the campaign as being sent. It returns the
+// number of messages by channel.
+func queue(ctx context.Context, tx pgx.Tx, c Campaign, recipients []recipient) (map[string]int, error) {
+	queued := map[string]int{}
+	var rows [][]any
+	for _, r := range recipients {
+		text := content.Find(c.Texts, r.key)
+		render := func(s string) string { return content.Render(s, r.vars, r.key.Language) }
+		add := func(channel, to, subject, body string) {
+			queued[channel]++
+			rows = append(rows, []any{uuid.Must(uuid.NewV7()), c.ID, r.id, channel, to, r.key.Language, render(subject), render(body)})
+		}
+		if r.sms {
+			add(content.SMS, r.phone, "", text.SMSBody)
+		}
+		if r.email {
+			add(content.Email, r.address, text.EmailSubject, text.EmailBody)
+		}
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"messages"},
+		[]string{"id", "campaign_id", "user_id", "channel", "recipient", "language", "subject", "body"}, pgx.CopyFromRows(rows)); err != nil {
+		return nil, err
+	}
+	_, err := tx.Exec(ctx, `UPDATE campaigns SET status = 'sending', approved_at = COALESCE(approved_at, now()), started_at = now(), start_problem = NULL, updated_at = now()
+		WHERE id = $1`, c.ID)
+	return queued, err
 }
 
 type recipient struct {

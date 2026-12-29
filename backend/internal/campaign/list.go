@@ -27,7 +27,7 @@ const listPageSize = 25
 var listOrders = map[contract.CampaignSort]string{
 	contract.CampaignSortDate:     "c.created_at",
 	contract.CampaignSortBrief:    "lower(c.brief)",
-	contract.CampaignSortStatus:   "array_position(ARRAY['needs_input','draft','failed','composing','sending','completed'], c.status::text)",
+	contract.CampaignSortStatus:   "array_position(ARRAY['needs_input','draft','failed','composing','scheduled','sending','completed'], c.status::text)",
 	contract.CampaignSortMessages: "m.total",
 }
 
@@ -53,7 +53,7 @@ func (s Store) List(ctx context.Context, o ListOptions) (contract.CampaignList, 
 		direction = "ASC"
 	}
 	rows, err = s.DB.Query(ctx, fmt.Sprintf(`
-		SELECT c.id, c.brief, c.status, c.created_at, m.total, m.sent
+		SELECT c.id, c.brief, c.status, c.created_at, c.scheduled_at, m.total, m.sent
 		FROM campaigns c
 		CROSS JOIN LATERAL (SELECT count(*) AS total, count(*) FILTER (WHERE status = 'sent') AS sent
 		                    FROM messages WHERE campaign_id = c.id) m
@@ -64,7 +64,7 @@ func (s Store) List(ctx context.Context, o ListOptions) (contract.CampaignList, 
 		return p, err
 	}
 	p.Campaigns, err = pgx.AppendRows(p.Campaigns, rows, func(row pgx.CollectableRow) (c contract.CampaignSummary, err error) {
-		err = row.Scan(&c.Id, &c.Brief, &c.Status, &c.CreatedAt, &c.Total, &c.Sent)
+		err = row.Scan(&c.Id, &c.Brief, &c.Status, &c.CreatedAt, &c.ScheduledAt, &c.Total, &c.Sent)
 		return c, err
 	})
 	return p, err

@@ -66,6 +66,7 @@ Main scenarios:
 |---|---|
 | 3 workers and a faulty provider: no duplicates, no losses, limit respected | `delivery/TestManyWorkersWithFaultyProvider` |
 | A worker that crashes after sending | `delivery/TestCrashAfterSendDoesNotDeliverTwice` |
+| A message that crashes every worker is given up, a healthy one is not | `delivery/TestMessageThatKeepsStoppingWorkers`, `delivery/TestInterruptionsThatDoNotCount` |
 | Consent withdrawn after approval | `delivery/TestConsentWithdrawnWhileWorkerHoldsMessage` |
 | `Retry-After` as seconds and as an HTTP date | `delivery/Test429PausesTheChannelAndKeepsTheBudget` |
 | 10 approvals at the same time | `campaign/TestConcurrentApprovalsQueueOnce` |

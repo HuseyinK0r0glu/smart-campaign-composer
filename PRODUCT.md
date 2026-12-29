@@ -24,7 +24,7 @@ The AI proposes, the backend validates, a person decides. The consent filter sit
 Writing the brief, checking the audience and copy, editing, approving, following delivery live.
 
 ## Capabilities and Constraints
-SMS up to 160 characters, email subject up to 80. At most 100 messages per second per channel. Personalization: first_name, last_name, city. Recipients are fake; no real person is ever messaged.
+SMS up to 160 characters, email subject up to 80. At most 100 messages per second per channel. Personalization: first_name, last_name, city. Copy in one language or in each recipient's, optionally as an A/B test, sent now or at a chosen time. Recipients are fake; no real person is ever messaged.
 
 ## Brand Commitments
 Fonts and colours of the Insider One site (the user's decision): Red Hat Display, Figtree, #261A28, #EFEBE4, #F4482B, #50E9C3. The logo is not used.

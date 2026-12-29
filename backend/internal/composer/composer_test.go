@@ -179,8 +179,31 @@ func TestCleanBrief(t *testing.T) {
 	if _, err := CleanBrief(strings.Repeat("a", 1001)); err == nil {
 		t.Error("too long must fail")
 	}
-	if got, _ := CleanBrief("  women in \x00Istanbul "); got != "women in Istanbul" {
-		t.Errorf("%q", got)
+	if got, err := CleanBrief(strings.Repeat("\u200b", minBrief)); err == nil {
+		t.Errorf("a brief that shows nothing was accepted: %q", got)
+	}
+	for in, want := range map[string]string{
+		"  women in \x00Istanbul ":             "women in Istanbul",
+		"women\tin\tIstanbul":                  "women in Istanbul",
+		"women in\r\nIstanbul\rand\u2028Izmir": "women in\nIstanbul\nand\nIzmir",
+		"women in Ist\u200banbul\u2060":        "women in Istanbul",
+		"\ufeffwomen in\u00ad Istanbul":        "women in Istanbul",
+		"women in \u202eIstanbul\u202c\u200f":  "women in Istanbul",
+		"women \u2066in\u2069 Ist\u200danbul":  "women in Istanbul",
+		"women in Istanbul\U000e0061\u3164":    "women in Istanbul",
+	} {
+		if got, err := CleanBrief(in); got != want || err != nil {
+			t.Errorf("%q: got %q %v", in, got, err)
+		}
+	}
+	for _, same := range []string{
+		"Iğdır'daki kadınlara şık İNDİRİM: ÇĞIİÖŞÜ çğıiöşü",
+		"I\u0307zmir ve s\u0327ehir (combining marks)",
+		"women 👩\u200d💻 👩🏽\u200d🚀 👨\u200d👩\u200d👧 ❤\ufe0f\u200d🔥 🏃\u200d♀\ufe0f 🙂\u200d↔\ufe0f 🇹🇷 1\ufe0f\u20e3",
+	} {
+		if got, err := CleanBrief(same); got != same || err != nil {
+			t.Errorf("changed %q to %q %v", same, got, err)
+		}
 	}
 }
 

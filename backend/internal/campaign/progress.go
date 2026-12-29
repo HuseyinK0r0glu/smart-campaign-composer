@@ -61,7 +61,7 @@ const pageSize = 50
 // Messages returns one page of deliveries. An empty status means all.
 func (s Store) Messages(ctx context.Context, id uuid.UUID, status contract.MessageStatus, page int) ([]contract.Message, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT m.id, m.user_id, trim(u.first_name || ' ' || u.last_name), m.channel, m.recipient, m.status, m.attempts + m.throttles,
+		SELECT m.id, m.user_id, trim(u.first_name || ' ' || u.last_name), m.language, m.channel, m.recipient, m.status, m.attempts + m.throttles,
 		       m.last_error, CASE m.channel WHEN 'sms' THEN u.sms_consent ELSE u.email_consent END, m.updated_at
 		FROM messages m JOIN users u ON u.id = m.user_id
 		WHERE m.campaign_id = $1 AND ($2 = '' OR m.status = $2)
@@ -70,7 +70,7 @@ func (s Store) Messages(ctx context.Context, id uuid.UUID, status contract.Messa
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (m contract.Message, err error) {
-		err = row.Scan(&m.Id, &m.UserId, &m.Name, &m.Channel, &m.Recipient, &m.Status, &m.Attempts, &m.Error, &m.Consent, &m.UpdatedAt)
+		err = row.Scan(&m.Id, &m.UserId, &m.Name, &m.Language, &m.Channel, &m.Recipient, &m.Status, &m.Attempts, &m.Error, &m.Consent, &m.UpdatedAt)
 		return m, err
 	})
 }

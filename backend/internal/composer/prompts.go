@@ -41,7 +41,7 @@ offer: the offer as worded in the brief; an empty string if there is none.
 tone: the requested tone; "friendly and short" if none is given.
 notes: interpretations the marketer should know about and requests you could not meet, as short sentences; an empty list if there are none. The system enforces contact consent separately, so do not mention it here.`
 
-const contentSystem = `You are a copywriter inside a marketing tool. Your task is to write the SMS and email copy for the given campaign.
+const contentSystemSingle = `You are a copywriter inside a marketing tool. Your task is to write the SMS and email copy for the given campaign.
 
 ` + untrusted + `
 
@@ -52,6 +52,18 @@ Rules:
 - Write in the language of the brief, unless the brief asks for another language. Follow the requested tone.
 - The email body is plain text; separate paragraphs with a blank line. Do not invent a brand name for the signature.
 - Do not use emoji unless the brief asks for them.`
+
+const singleLanguageRule = `- Write in the language of the brief, unless the brief asks for another language. Follow the requested tone.`
+
+const versionsRule = `- Write the copy once for each version listed after the brief, in the language of that version, even if the brief is in another language or asks for one. Every version makes the same offer, but reads as if it was first written in its own language. The output fields of a version start with its name, as in tr_sms_body. Follow the requested tone.`
+
+// contentSystem is the same text as ever when there is a single text to write.
+func contentSystem(targets []content.Target) string {
+	if len(targets) == 1 {
+		return contentSystemSingle
+	}
+	return strings.Replace(contentSystemSingle, singleLanguageRule, versionsRule, 1)
+}
 
 func object(props map[string]any) map[string]any {
 	return map[string]any{
@@ -74,9 +86,12 @@ func segmentSchema() map[string]any {
 	})
 }
 
-func contentSchema() map[string]any {
-	str := map[string]any{"type": "string"}
-	return object(map[string]any{"sms_body": str, "email_subject": str, "email_body": str})
+func contentSchema(fields map[string]outputField) map[string]any {
+	props := map[string]any{}
+	for name := range fields {
+		props[name] = map[string]any{"type": "string"}
+	}
+	return object(props)
 }
 
 // quoteBrief JSON-encodes the brief. encoding/json escapes < and >, so a brief
@@ -88,16 +103,26 @@ func quoteBrief(brief string) string {
 
 // segmentUser adds the marketer's language, which may differ from the brief's.
 func segmentUser(brief, lang string) string {
-	name := "English"
-	if lang == i18n.TR {
-		name = "Turkish"
-	}
-	return quoteBrief(brief) + "\n\nWrite message and notes in " + name + "."
+	return quoteBrief(brief) + "\n\nWrite message and notes in " + languageName(lang) + "."
 }
 
-func contentUser(brief string, a Analysis) string {
+func languageName(lang string) string {
+	if lang == i18n.TR {
+		return "Turkish"
+	}
+	return "English"
+}
+
+func contentUser(brief string, a Analysis, targets []content.Target) string {
 	ctx, _ := json.Marshal(map[string]any{"audience": a.Rule.Describe(i18n.EN), "offer": a.Offer, "tone": a.Tone})
-	return quoteBrief(brief) + "\n\nContext extracted from the brief:\n" + string(ctx)
+	user := quoteBrief(brief) + "\n\nContext extracted from the brief:\n" + string(ctx)
+	if len(targets) > 1 {
+		user += "\n\nVersions to write:"
+		for _, t := range targets {
+			user += "\n- " + strings.TrimSuffix(t.Prefix(), "_") + ": in " + languageName(t.Language)
+		}
+	}
+	return user
 }
 
 // withRepair asks again after a failed validation, showing what was wrong. The

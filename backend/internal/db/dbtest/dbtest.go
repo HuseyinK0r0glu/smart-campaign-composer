@@ -18,6 +18,12 @@ import (
 // the test when TEST_DATABASE_URL is unset; `make test` always sets it.
 func New(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	return NewAt(t, "")
+}
+
+// NewAt is New for a database that stopped at an older migration, such as "002".
+func NewAt(t *testing.T, last string) *pgxpool.Pool {
+	t.Helper()
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
 		t.Skip("TEST_DATABASE_URL is not set; run `make test`")
@@ -45,7 +51,7 @@ func New(t *testing.T) *pgxpool.Pool {
 		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
 		admin.Close()
 	})
-	if err := db.Migrate(ctx, pool); err != nil {
+	if err := db.MigrateTo(ctx, pool, last); err != nil {
 		t.Fatal(err)
 	}
 	return pool

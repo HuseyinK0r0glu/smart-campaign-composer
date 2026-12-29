@@ -25,6 +25,8 @@ const en = {
   briefHelp: 'Describe the audience, the offer and the tone. Nothing is sent until you approve it.',
   briefShort: 'Describe in a few words who should receive what.', briefLong: (max: number) => `The brief can be at most ${max} characters.`,
   preparing: 'Preparing…',
+  languageMode: 'Message language', languageModes: { single: 'One for everyone, from the brief', recipient: 'Each recipient’s own' },
+  languages: { en: 'English', tr: 'Turkish' },
 
   cannotOpen: 'The campaign could not be opened', editBrief: 'Edit the brief', prepareAgain: 'Prepare again',
   noCampaigns: 'No campaigns yet. Your first one will appear here once you write a brief.',
@@ -44,6 +46,7 @@ const en = {
   stepStart: 'Preparing the campaign', stepBrief: 'Reading the brief, working out the audience', stepWriting: 'Audience ready, writing the messages',
 
   email: 'Email', messages: 'Messages', previewAs: 'Preview as', nameless: 'User without a name',
+  versions: 'Versions of the copy', nobodyGets: 'Nobody gets this version', hasProblem: 'Has a problem',
   toPeople: (n: string) => `To ${n} people`, notSent: 'Will not be sent', smsText: 'SMS text', subject: 'Subject', body: 'Body',
   parts: (n: number) => `Carriers may bill this as ${n} parts because of its length or non-GSM characters such as ş and ğ, which names can contain.`,
   previewOf: (channel: string) => `${channel} preview`, approval: 'Approval', refresh: 'Refresh the page',
@@ -96,6 +99,8 @@ const tr: typeof en = {
   briefHelp: 'Kitleyi, teklifi ve üslubu yaz. Göndermeden önce her şeyi onaylayacaksın.',
   briefShort: 'Kime ne göndermek istediğini birkaç kelimeyle anlat.', briefLong: (max) => `Brief en fazla ${max} karakter olabilir.`,
   preparing: 'Hazırlanıyor…',
+  languageMode: 'Mesaj dili', languageModes: { single: "Herkese tek dil, brief'e göre", recipient: 'Her alıcıya kendi dili' },
+  languages: { en: 'İngilizce', tr: 'Türkçe' },
 
   cannotOpen: 'Kampanya açılamadı', editBrief: "Brief'i düzenle", prepareAgain: 'Tekrar hazırla',
   noCampaigns: "Henüz kampanya yok. İlk brief'ini yazdığında burada görünecek.",
@@ -115,6 +120,7 @@ const tr: typeof en = {
   stepStart: 'Kampanya hazırlanıyor', stepBrief: 'Brief okunuyor, kitle çıkarılıyor', stepWriting: 'Kitle hazır, metinler yazılıyor',
 
   email: 'E-posta', messages: 'Mesajlar', previewAs: 'Önizlenen kişi', nameless: 'İsmi olmayan kullanıcı',
+  versions: 'Metnin sürümleri', nobodyGets: 'Bu sürümü alacak kimse yok', hasProblem: 'Sorun var',
   toPeople: (n) => `${n} kişiye`, notSent: 'Gönderilmeyecek', smsText: 'SMS metni', subject: 'Konu', body: 'Metin',
   parts: (n) => `Uzunluk veya ş, ğ gibi Türkçe karakterler nedeniyle operatörde ${n} parça sayılabilir.`,
   previewOf: (channel) => `${channel} önizlemesi`, approval: 'Onay', refresh: 'Sayfayı yenile',

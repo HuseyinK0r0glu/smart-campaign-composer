@@ -126,6 +126,24 @@ func (e CopyLanguage) Valid() bool {
 	}
 }
 
+// Defines values for LanguageMode.
+const (
+	LanguageModeRecipient LanguageMode = "recipient"
+	LanguageModeSingle    LanguageMode = "single"
+)
+
+// Valid indicates whether the value is a known member of the LanguageMode enum.
+func (e LanguageMode) Valid() bool {
+	switch e {
+	case LanguageModeRecipient:
+		return true
+	case LanguageModeSingle:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MessageStatus.
 const (
 	MessageStatusFailed  MessageStatus = "failed"
@@ -196,15 +214,14 @@ type Audience struct {
 	// Email Of those, users who allow email
 	Email int `json:"email"`
 
-	// Longest Personalization values of one recipient.
-	Longest Vars `json:"longest"`
+	// Groups One for each text
+	Groups []AudienceGroup `json:"groups"`
 
 	// Matched Users matching the rule
 	Matched int `json:"matched"`
 
 	// None Of those, users who allow neither
-	None   int    `json:"none"`
-	Sample []Vars `json:"sample"`
+	None int `json:"none"`
 
 	// Sms Of those, users who allow SMS
 	Sms int `json:"sms"`
@@ -218,8 +235,22 @@ type AudienceEvent struct {
 	// Audience Who the rule reaches right now.
 	Audience Audience `json:"audience"`
 
+	// LanguageMode single: one language for everyone. recipient: each recipient's preferred language.
+	LanguageMode LanguageMode `json:"language_mode"`
+
 	// RuleText The audience rule in words; an OR of groups of AND conditions.
 	RuleText RuleText `json:"rule_text"`
+}
+
+// AudienceGroup The part of the audience that gets one text.
+type AudienceGroup struct {
+	Email    int          `json:"email"`
+	Language CopyLanguage `json:"language"`
+
+	// Longest Personalization values of one recipient.
+	Longest Vars   `json:"longest"`
+	Sample  []Vars `json:"sample"`
+	Sms     int    `json:"sms"`
 }
 
 // Campaign defines model for Campaign.
@@ -232,11 +263,13 @@ type Campaign struct {
 	Brief       string             `json:"brief"`
 	Channels    []Channel          `json:"channels"`
 	CompletedAt *time.Time         `json:"completed_at"`
-	Content     Content            `json:"content"`
 	CreatedAt   time.Time          `json:"created_at"`
 	Id          openapi_types.UUID `json:"id"`
 	Issues      []Issue            `json:"issues"`
-	Llm         string             `json:"llm"`
+
+	// LanguageMode single: one language for everyone. recipient: each recipient's preferred language.
+	LanguageMode LanguageMode `json:"language_mode"`
+	Llm          string       `json:"llm"`
 
 	// Message A question or an explanation for the marketer
 	Message string `json:"message"`
@@ -244,7 +277,10 @@ type Campaign struct {
 	// RuleText The audience rule in words; an OR of groups of AND conditions.
 	RuleText RuleText       `json:"rule_text"`
 	Status   CampaignStatus `json:"status"`
-	Version  int            `json:"version"`
+
+	// Texts Empty until the copy is written
+	Texts   []Text `json:"texts"`
+	Version int    `json:"version"`
 }
 
 // CampaignList defines model for CampaignList.
@@ -306,6 +342,9 @@ type CopyLanguage string
 // CreateRequest defines model for CreateRequest.
 type CreateRequest struct {
 	Brief string `json:"brief"`
+
+	// LanguageMode single: one language for everyone. recipient: each recipient's preferred language.
+	LanguageMode *LanguageMode `json:"language_mode,omitempty"`
 }
 
 // CreatedEvent defines model for CreatedEvent.
@@ -315,14 +354,17 @@ type CreatedEvent struct {
 
 // DeltaEvent defines model for DeltaEvent.
 type DeltaEvent struct {
-	Field ContentField `json:"field"`
-	Text  string       `json:"text"`
+	Field    ContentField `json:"field"`
+	Language CopyLanguage `json:"language"`
+	Text     string       `json:"text"`
 }
 
 // EditRequest defines model for EditRequest.
 type EditRequest struct {
 	Channels []Channel `json:"channels"`
-	Content  Content   `json:"content"`
+
+	// Texts The same languages the campaign has
+	Texts []Text `json:"texts"`
 
 	// Version The version the editor was looking at
 	Version int `json:"version"`
@@ -343,8 +385,12 @@ type Issue struct {
 	// Blocking Approval is refused while it exists
 	Blocking bool         `json:"blocking"`
 	Field    ContentField `json:"field"`
+	Language CopyLanguage `json:"language"`
 	Message  string       `json:"message"`
 }
+
+// LanguageMode single: one language for everyone. recipient: each recipient's preferred language.
+type LanguageMode string
 
 // Message defines model for Message.
 type Message struct {
@@ -355,6 +401,7 @@ type Message struct {
 	// Error A code such as http_503, worded by the UI
 	Error     string             `json:"error"`
 	Id        openapi_types.UUID `json:"id"`
+	Language  CopyLanguage       `json:"language"`
 	Name      string             `json:"name"`
 	Recipient string             `json:"recipient"`
 	Status    MessageStatus      `json:"status"`
@@ -402,6 +449,12 @@ type RuleText = [][]string
 
 // SortOrder defines model for SortOrder.
 type SortOrder string
+
+// Text The copy in one language.
+type Text struct {
+	Content  Content      `json:"content"`
+	Language CopyLanguage `json:"language"`
+}
 
 // Vars Personalization values of one recipient.
 type Vars struct {

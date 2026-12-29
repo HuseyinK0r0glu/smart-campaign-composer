@@ -20,7 +20,7 @@ var _ contract.ServerInterface = API{}
 func toCampaign(c campaign.Campaign, lang string) contract.Campaign {
 	out := contract.Campaign{
 		Id: c.ID, Brief: c.Brief, Status: c.Status, Llm: c.LLM, Message: c.Message, Channels: toChannels(c.Channels),
-		Content: contract.Content{SmsBody: c.Content.SMSBody, EmailSubject: c.Content.EmailSubject, EmailBody: c.Content.EmailBody},
+		LanguageMode: c.LanguageMode, Texts: toTexts(c.Texts),
 		Version: c.Version, CreatedAt: c.CreatedAt, ApprovedAt: c.ApprovedAt, CompletedAt: c.CompletedAt,
 		RuleText: contract.RuleText{}, Issues: []contract.Issue{},
 	}
@@ -36,10 +36,22 @@ func toAnalysis(a composer.Analysis) contract.Analysis {
 	return contract.Analysis{Language: contract.CopyLanguage(a.Language), Channels: toChannels(a.Channels), Notes: append([]string{}, a.Notes...)}
 }
 
+func toTexts(in []content.Text) []contract.Text {
+	out := make([]contract.Text, len(in))
+	for i, t := range in {
+		out[i] = contract.Text{Language: contract.CopyLanguage(t.Language),
+			Content: contract.Content{SmsBody: t.SMSBody, EmailSubject: t.EmailSubject, EmailBody: t.EmailBody}}
+	}
+	return out
+}
+
 func toAudience(a campaign.Audience) contract.Audience {
-	out := contract.Audience{Matched: a.Matched, Sms: a.SMS, Email: a.Email, None: a.None, Longest: toVars(a.Longest), Sample: []contract.Vars{}}
-	for _, v := range a.Sample {
-		out.Sample = append(out.Sample, toVars(v))
+	out := contract.Audience{Matched: a.Matched, Sms: a.SMS, Email: a.Email, None: a.None, Groups: make([]contract.AudienceGroup, len(a.Groups))}
+	for i, g := range a.Groups {
+		out.Groups[i] = contract.AudienceGroup{Language: contract.CopyLanguage(g.Language), Sms: g.SMS, Email: g.Email, Longest: toVars(g.Longest), Sample: []contract.Vars{}}
+		for _, v := range g.Sample {
+			out.Groups[i].Sample = append(out.Groups[i].Sample, toVars(v))
+		}
 	}
 	return out
 }
@@ -59,13 +71,18 @@ func toChannels(in []string) []contract.Channel {
 func toIssues(issues []content.Issue, lang string) []contract.Issue {
 	out := make([]contract.Issue, len(issues))
 	for i, is := range issues {
-		out[i] = contract.Issue{Field: contract.ContentField(is.Field), Message: is.Message.In(lang), Blocking: is.Blocking}
+		out[i] = contract.Issue{Language: contract.CopyLanguage(is.Language), Field: contract.ContentField(is.Field), Message: is.Message.In(lang), Blocking: is.Blocking}
 	}
 	return out
 }
 
-func fromContent(c contract.Content) content.Draft {
-	return content.Draft{SMSBody: c.SmsBody, EmailSubject: c.EmailSubject, EmailBody: c.EmailBody}
+func fromTexts(in []contract.Text) []content.Text {
+	out := make([]content.Text, len(in))
+	for i, t := range in {
+		out[i] = content.Text{Key: content.Key{Language: string(t.Language)},
+			Draft: content.Draft{SMSBody: t.Content.SmsBody, EmailSubject: t.Content.EmailSubject, EmailBody: t.Content.EmailBody}}
+	}
+	return out
 }
 
 // value is an optional parameter or its zero value.

@@ -175,15 +175,22 @@ func get(ctx context.Context, q querier, id uuid.UUID, suffix string) (Campaign,
 }
 
 func (s Store) Get(ctx context.Context, id uuid.UUID) (Campaign, error) {
-	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'failed', updated_at = now()
-		WHERE id = $1 AND status = 'composing' AND updated_at < now() - $2::interval`, id, composeTimeout)
-	if err != nil {
+	if err := s.failAbandoned(ctx, &id); err != nil {
 		return Campaign{}, err
 	}
 	return get(ctx, s.DB, id, "")
 }
 
 // Finish ends composing without a draft: a question for the marketer or a failure.
+// failAbandoned marks campaigns that have been composing for too long as failed.
+// It runs before a campaign is read, alone or in the list, so that neither shows
+// one as still being prepared. A nil id means all of them.
+func (s Store) failAbandoned(ctx context.Context, id *uuid.UUID) error {
+	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = 'failed', updated_at = now()
+		WHERE ($1::uuid IS NULL OR id = $1) AND status = 'composing' AND updated_at < now() - $2::interval`, id, composeTimeout)
+	return err
+}
+
 func (s Store) Finish(ctx context.Context, id uuid.UUID, status contract.CampaignStatus, message string, a *composer.Analysis) error {
 	_, err := s.DB.Exec(ctx, `UPDATE campaigns SET status = $2, message = $3, analysis = $4, updated_at = now()
 		WHERE id = $1 AND status = 'composing'`, id, status, message, a)

@@ -35,6 +35,9 @@ const listFilter = `($1 = '' OR strpos(lower(c.brief), lower($1)) > 0) AND ($2 =
 
 func (s Store) List(ctx context.Context, o ListOptions) (contract.CampaignList, error) {
 	p := contract.CampaignList{Campaigns: []contract.CampaignSummary{}, Counts: map[string]int{}, PageSize: listPageSize}
+	if err := s.failAbandoned(ctx, nil); err != nil {
+		return p, err
+	}
 	rows, err := s.DB.Query(ctx, `SELECT c.status, count(*) FROM campaigns c WHERE `+listFilter+` GROUP BY 1`, o.Search, o.Days)
 	if err != nil {
 		return p, err

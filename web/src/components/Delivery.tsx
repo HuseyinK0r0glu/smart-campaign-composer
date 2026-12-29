@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import type { Campaign, Channel, MessageStatus, Progress } from '../api'
-import { messageStatuses, channelName, num } from '../text'
+import type { Campaign, Channel, MessageStatus, Progress, VariantProgress } from '../api'
+import { messageStatuses, channelName, num, versionKey, versionName } from '../text'
 import { DotField } from './DotField'
 import { RateChart } from './RateChart'
 import { Recipients } from './Recipients'
@@ -57,6 +57,7 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
           <ul className="problems">{problems.map((k) => <li key={k}><strong>{num(p.problems[k]!)}</strong> {t.problems[k]}</li>)}</ul>
         )}
       </div>
+      {p.variants.length > 0 && <Variants variants={p.variants} channels={channels} />}
       <details className="sent-content">
         <summary>{t.approved}</summary>
         <ApprovedTexts campaign={campaign} />
@@ -66,12 +67,42 @@ export function Delivery({ campaign, onFinished }: { campaign: Campaign; onFinis
   )
 }
 
+/** Delivery by variant. The provider reports no opens or clicks, so there is no winner to show. */
+function Variants({ variants, channels }: { variants: VariantProgress[]; channels: Channel[] }) {
+  const t = useT()
+  const total = (v: VariantProgress, ...statuses: MessageStatus[]) =>
+    channels.reduce((n, ch) => n + statuses.reduce((m, s) => m + (v.counts[ch]?.[s] ?? 0), 0), 0)
+  return (
+    <section className="variants">
+      <h2>{t.abResults}</h2>
+      <div className="table-wrap" tabIndex={0} role="region" aria-label={t.abResults}>
+        <table>
+          <thead><tr>
+            <th>{t.variantLabel}</th><th className="n">{t.people}</th>
+            {channels.map((ch) => <th key={ch} className="n">{t.sentOn(channelName(ch))}</th>)}
+            <th className="n">{t.messageStatus.skipped}</th><th className="n">{t.messageStatus.failed}</th><th className="n">{t.messageStatus.unknown}</th>
+          </tr></thead>
+          <tbody>{variants.map((v) => (
+            <tr key={v.variant}>
+              <td><strong>{v.variant.toUpperCase()}</strong></td><td className="n">{num(v.people)}</td>
+              {channels.map((ch) => <td key={ch} className="n">{num(v.counts[ch]?.sent ?? 0)} / {num(sum(v.counts[ch]))}</td>)}
+              <td className="n">{num(total(v, 'skipped'))}</td><td className="n">{num(total(v, 'failed'))}</td><td className="n">{num(total(v, 'unknown'))}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="hint">{t.noWinner}</p>
+    </section>
+  )
+}
+
 export function ApprovedTexts({ campaign }: { campaign: Campaign }) {
   const t = useT()
-  return campaign.texts.map(({ language, content }) => {
-    const name = campaign.texts.length > 1 ? ` · ${t.languages[language]}` : ''
+  return campaign.texts.map(({ content, ...version }) => {
+    const named = versionName(version, campaign.language_mode === 'recipient')
+    const name = named && ` · ${named}`
     return (
-      <Fragment key={language}>
+      <Fragment key={versionKey(version)}>
         {campaign.channels.includes('sms') && <><h3>SMS{name}</h3><p>{content.sms_body}</p></>}
         {campaign.channels.includes('email') && <><h3>{t.email}{name}</h3><p><strong>{content.email_subject}</strong></p><p>{content.email_body}</p></>}
       </Fragment>

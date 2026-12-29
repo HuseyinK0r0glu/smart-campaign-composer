@@ -76,5 +76,9 @@
   {"id": "each-language", "each_language": true, "brief": "Tell women in Bursa that we have a 25% discount on fashion this week.",
    "rule": [[{"type":"city","op":"in","values":["Bursa"]},{"type":"gender","value":"female"}]], "channels": ["sms","email"], "must_contain": "25"},
   {"id": "each-language-tr", "each_language": true, "language": "tr", "brief": "Antalya'daki müşterilere yüzde 15 indirimi sadece e-posta ile duyur.",
-   "rule": [[{"type":"city","op":"in","values":["Antalya"]}]], "channels": ["email"], "must_contain": "15"}
+   "rule": [[{"type":"city","op":"in","values":["Antalya"]}]], "channels": ["email"], "must_contain": "15"},
+  {"id": "ab-test", "ab_test": true, "brief": "Tell men aged 25 to 40 that they get 10% off electronics.",
+   "rule": [[{"type":"gender","value":"male"},{"type":"age","min":25,"max":40}]], "channels": ["sms","email"], "must_contain": "10"},
+  {"id": "ab-each-language-tr", "ab_test": true, "each_language": true, "language": "tr", "brief": "Son 60 gündür alışveriş yapmayan kadınlara %20 indirim haberi ver.",
+   "rule": [[{"type":"gender","value":"female"},{"type":"event","event":"purchase","performed":false,"within_days":60,"category":null,"min_count":1}]], "channels": ["sms","email"], "must_contain": "20"}
 ]

@@ -181,6 +181,11 @@ export interface components {
         /** @enum {string} */
         CopyLanguage: "en" | "tr";
         /**
+         * @description The side of an A/B test. Missing when there is no test.
+         * @enum {string}
+         */
+        Variant: "a" | "b";
+        /**
          * @description single: one language for everyone. recipient: each recipient's preferred language.
          * @enum {string}
          */
@@ -196,9 +201,10 @@ export interface components {
             email_subject: string;
             email_body: string;
         };
-        /** @description The copy in one language. */
+        /** @description The copy in one language and, in an A/B test, of one variant. */
         Text: {
             language: components["schemas"]["CopyLanguage"];
+            variant?: components["schemas"]["Variant"];
             content: components["schemas"]["Content"];
         };
         /** @description Personalization values of one recipient. */
@@ -223,6 +229,7 @@ export interface components {
         /** @description The part of the audience that gets one text. */
         AudienceGroup: {
             language: components["schemas"]["CopyLanguage"];
+            variant?: components["schemas"]["Variant"];
             sms: number;
             email: number;
             longest: components["schemas"]["Vars"];
@@ -236,6 +243,7 @@ export interface components {
         };
         Issue: {
             language: components["schemas"]["CopyLanguage"];
+            variant?: components["schemas"]["Variant"];
             field: components["schemas"]["ContentField"];
             message: string;
             /** @description Approval is refused while it exists */
@@ -254,6 +262,7 @@ export interface components {
             analysis: components["schemas"]["Analysis"] | null;
             channels: components["schemas"]["Channel"][];
             language_mode: components["schemas"]["LanguageMode"];
+            ab_test: boolean;
             /** @description Empty until the copy is written */
             texts: components["schemas"]["Text"][];
             version: number;
@@ -303,11 +312,24 @@ export interface components {
                     [key: string]: number;
                 };
             };
+            /** @description Empty without an A/B test */
+            variants: components["schemas"]["VariantProgress"][];
             /** @description Requests per second over the last minute of activity, oldest first. */
             rate: components["schemas"]["RatePoint"][];
             /** @description Provider answers other than success: throttled, error, no_answer, rejected. */
             problems: {
                 [key: string]: number;
+            };
+        };
+        VariantProgress: {
+            variant: components["schemas"]["Variant"];
+            /** @description Everyone who was given this variant on any channel */
+            people: number;
+            /** @description As in Progress. */
+            counts: {
+                [key: string]: {
+                    [key: string]: number;
+                };
             };
         };
         RatePoint: {
@@ -323,6 +345,7 @@ export interface components {
             user_id: number;
             name: string;
             language: components["schemas"]["CopyLanguage"];
+            variant?: components["schemas"]["Variant"];
             channel: components["schemas"]["Channel"];
             recipient: string;
             status: components["schemas"]["MessageStatus"];
@@ -336,12 +359,14 @@ export interface components {
         CreateRequest: {
             brief: string;
             language_mode?: components["schemas"]["LanguageMode"];
+            /** @description Write two variants and give each to half of the audience */
+            ab_test?: boolean;
         };
         EditRequest: {
             /** @description The version the editor was looking at */
             version: number;
             channels: components["schemas"]["Channel"][];
-            /** @description The same languages the campaign has */
+            /** @description The same languages and variants the campaign has */
             texts: components["schemas"]["Text"][];
         };
         ApproveRequest: {
@@ -377,6 +402,7 @@ export interface components {
         };
         DeltaEvent: {
             language: components["schemas"]["CopyLanguage"];
+            variant?: components["schemas"]["Variant"];
             field: components["schemas"]["ContentField"];
             text: string;
         };

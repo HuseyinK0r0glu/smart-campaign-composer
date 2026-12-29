@@ -1,6 +1,6 @@
 # Decisions
 
-Each section gives the decision, the reason and the alternative that was rejected.
+Each section gives the decision, the reason and the alternative that was rejected. Who raised the changes made after a review, me or Claude Code, is in [the last section](#changes-after-review).
 
 ## Architecture
 
@@ -107,7 +107,7 @@ A reminder that is wrong for the person who gets it is worse than a number that 
 
 **90 slots per second, not 100.** Slots are handed out on the database clock and can be used at most 100 ms late. In any 1-second window at most 1.1 × 90 + 1 = 100 requests can leave. With 100 slots, a single delay would exceed the limit. The cost is about 10% of capacity.
 
-**A 429 pauses the whole channel.** The next message would get the same answer, so the wait is written to the shared table. `Retry-After` can be seconds or an HTTP date; the date is compared with the response's `Date` to cope with clock differences. The header is followed exactly up to one hour. A longer value is cut to one hour and logged, because one wrong header would otherwise stop the channel for as long as it says, and nobody could end that from the app. The limit is per second, so an honest wait is seconds or minutes. If a longer value is real, the header is not fully obeyed: after an hour a few requests go out, get a 429, and the channel pauses again, about once an hour until the provider is ready. Nothing is lost or sent twice, and 429s do not use up attempts. Rejected: obeying any value and adding a command to end the pause, because the channel would stand still until someone notices. A 429 does not use up the message's attempts. Other errors get exponential backoff with jitter and at most 5 attempts; a 4xx other than 429 is not retried.
+**A 429 pauses the whole channel.** The next message would get the same answer, so the wait is written to the shared table. `Retry-After` can be seconds or an HTTP date; the date is compared with the response's `Date` to cope with clock differences. The header is followed exactly up to one hour. A longer value is cut to one hour and logged, because one wrong header would otherwise stop the channel for as long as it says, and nobody could end that from the app. The limit is per second, so an honest wait is seconds or minutes. If a longer value is real, the header is not fully obeyed: after an hour a few requests go out, get a 429, and the channel pauses again, about once an hour until the provider is ready. Nothing is lost or sent twice. Rejected: obeying any value and adding a command to end the pause, because the channel would stand still until someone notices. A 429 does not use up the message's attempts. Other errors get exponential backoff with jitter and at most 5 attempts; a 4xx other than 429 is not retried.
 
 **Consent is enforced in three places.** When recipients are selected at approval, when consent is withdrawn (queued messages are dropped in the same transaction), and right before every request. What remains are the milliseconds between the last check and the request leaving. A dropped message does not come back if consent is given again.
 
@@ -148,3 +148,26 @@ A reminder that is wrong for the person who gets it is worse than a number that 
 **Two jobs side by side.** One runs `make test`, the other starts the app as a reviewer would, without `.env` or a key. If the tests fail, the second job still tells whether the app starts. Rejected: one job doing both in order. It would share the build cache, but take the sum of both times and skip the second check when the first fails.
 
 **Little to trust.** The token can only read the code, there are no secrets, and the one action used is pinned to a commit, because a tag can be moved. The cost: no build cache between runs, so every run compiles the dependencies again. A new push to a pull request cancels its outdated run; runs on `main` are never cancelled.
+
+## Changes after review
+
+Who raised each point and who chose the solution. The proofs, my reasons and the sessions are in [ai-sessions/README.md](ai-sessions/README.md).
+
+| Change | Raised by | Solution |
+|---|---|---|
+| Two languages, logs, list filters, Kafka comparison, API contract, `make seed`, campaign pages (2026-12-26 and 27) | Me | Built by Claude Code at my request |
+| Separate time limits for the status lookup and the write ([#2](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/2)) | Me | Proposed by Claude Code, accepted by me |
+| Lease renewed during a pause ([#4](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/4)) | Me | Same |
+| A message that keeps stopping workers is given up ([#6](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/6)) | Me | Same |
+| A lost lease is noticed when a result is stored ([#7](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/7)) | Me | Same |
+| The first draft survives a failed repair ([#8](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/8)) | Me | Same |
+| Nothing may follow the JSON value ([#9](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/9)) | Me | Same |
+| Tabs and invisible characters in a brief ([#10](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/10)) | Me | Same |
+| `Retry-After` limited to one hour ([#12](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/12)) | Me; Claude Code corrected a detail: there was a limit, of 24 hours | Same |
+| A percentage must match a percentage ([#14](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/14)) | Claude Code | Chosen by me from its options |
+| Links compared whole ([#15](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/15)) | Claude Code | Chosen by Claude Code at my request, approved by me |
+| Approval asks again when the audience moved ([#16](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/16)) | Claude Code | Same |
+| Abandoned campaigns fail in the list too ([#17](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/17)) | Claude Code | Same |
+| Healthchecks for the worker and the mock provider ([#18](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/18)) | Claude Code | Same |
+| Limiter test independent of machine speed ([#19](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/19)) | Claude Code | Same |
+| CI, each recipient's language, scheduling, A/B test ([#1](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/1), [#3](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/3), [#5](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/5), [#11](https://github.com/HuseyinK0r0glu/smart-campaign-composer/pull/11)) | The case's bonus list; I asked for all four | Designed and chosen by Claude Code; I asked it not to stop for my approval |

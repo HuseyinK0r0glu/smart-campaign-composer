@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -62,18 +63,52 @@ func (c Composer) generate(ctx context.Context, req llm.Request, onText func(str
 	return out, err
 }
 
-// CleanBrief validates the marketer's input and strips control characters.
+var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n")
+
+// CleanBrief validates the marketer's input. What the model reads must be what
+// the marketer sees: tabs become spaces, and characters that show nothing or
+// change the direction of the text are removed.
 func CleanBrief(s string) (string, error) {
-	s = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' {
-			return -1
+	in := []rune(lineBreaks.Replace(s))
+	out := make([]rune, 0, len(in))
+	for i, r := range in {
+		switch {
+		case r == '\n':
+		case unicode.IsControl(r) && unicode.IsSpace(r):
+			r = ' '
+		case unicode.IsControl(r), invisible(r) && !joinsEmoji(in, i):
+			continue
 		}
-		return r
-	}, s))
+		out = append(out, r)
+	}
+	s = strings.TrimSpace(string(out))
 	if n := utf8.RuneCountInString(s); n < minBrief || n > maxBrief {
 		return "", i18n.New("the brief must be between %d and %d characters", minBrief, maxBrief)
 	}
 	return s, nil
+}
+
+// invisible reports characters without a shape of their own: zero-width and
+// direction marks, tags, fillers and variation selectors. The two selectors that
+// choose between the text and the colour form of an emoji are kept.
+func invisible(r rune) bool {
+	if r == '\ufe0e' || r == '\ufe0f' {
+		return false
+	}
+	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// joinsEmoji reports whether in[i] is a zero-width joiner between two emoji, as in
+// 👩‍💻. Without it the emoji falls apart into two.
+func joinsEmoji(in []rune, i int) bool {
+	emoji := func(r rune) bool {
+		return unicode.Is(unicode.So, r) || r >= 0x1f3fb && r <= 0x1f3ff /* skin tones */ || r == '↔'
+	}
+	before := i - 1
+	if before > 0 && in[before] == '\ufe0f' {
+		before--
+	}
+	return in[i] == '\u200d' && before >= 0 && i+1 < len(in) && emoji(in[before]) && emoji(in[i+1])
 }
 
 // Analyze extracts the audience rule from the brief. The brief can be in either
@@ -138,8 +173,8 @@ type Sink struct {
 }
 
 // Write generates one text per target, all in one answer so that they say the
-// same thing. If they still have issues after one
-// repair they are returned with them: the marketer can fix copy by hand, and
+// same thing. If they still have issues after one repair, or the repair gets no
+// answer, they are returned with them: the marketer can fix copy by hand, and
 // approval stays blocked until the blocking ones are gone.
 func (c Composer) Write(ctx context.Context, brief string, a Analysis, targets []content.Target, sink Sink) ([]content.Text, []content.Issue, error) {
 	fields := outputFields(targets)
@@ -162,6 +197,10 @@ func (c Composer) Write(ctx context.Context, brief string, a Analysis, targets [
 		out, err := c.generate(ctx, req, fs.feed)
 		if errors.Is(err, llm.ErrIncomplete) {
 			continue
+		}
+		if err != nil && texts != nil {
+			slog.ErrorContext(ctx, "repair failed, keeping the first draft with its issues", "err", err, "cause", errors.Unwrap(err), "issues", len(issues))
+			break
 		}
 		if err != nil {
 			return nil, nil, err
@@ -256,7 +295,8 @@ func decodeStrict(s string, v any) error {
 	if err := d.Decode(v); err != nil {
 		return fmt.Errorf("the response is not valid JSON: %w", err)
 	}
-	if d.More() {
+	// Not d.More(): it reports false for a closing bracket, so {"a":1}} would pass.
+	if _, err := d.Token(); err != io.EOF {
 		return errors.New("the response has trailing data")
 	}
 	return nil

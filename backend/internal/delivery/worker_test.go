@@ -307,6 +307,29 @@ func TestGivingUp(t *testing.T) {
 	}
 }
 
+// A lookup that hangs must not use up the time for storing the result.
+// Otherwise the lease runs out and the message is sent again, without end.
+func TestSlowLookupDoesNotLoseTheResult(t *testing.T) {
+	if afterRenewal >= leaseTime {
+		t.Fatalf("a worker may need %v after its last renewal, the lease is %v", afterRenewal, leaseTime)
+	}
+	pool := dbtest.New(t)
+	w := NewWorker(pool, serve(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			<-r.Context().Done() // no answer until the client gives up
+			return
+		}
+		rw.WriteHeader(500)
+	})))
+	approved(t, pool, 1, "sms")
+	m := claimOne(t, w, "sms")
+	m.Attempts = maxAttempts - 1
+	w.handle(bg, m)
+	if s := stateOf(t, pool, m.ID); s.Status != "unknown" || s.Attempts != maxAttempts {
+		t.Errorf("got %+v, want unknown after %d attempts", s, maxAttempts)
+	}
+}
+
 // Go's HTTP client would otherwise resend these requests on its own.
 func TestBrokenConnectionIsOneRequest(t *testing.T) {
 	var posts atomic.Int32

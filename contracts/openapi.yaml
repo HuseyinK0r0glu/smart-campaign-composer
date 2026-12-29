@@ -325,15 +325,23 @@ components:
         texts: { type: array, items: { $ref: "#/components/schemas/Text" }, description: The same languages and variants the campaign has }
     ApproveRequest:
       type: object
-      required: [version]
+      required: [version, sms, email]
       properties:
         version: { type: integer }
+        sms: { type: integer, x-go-type: "*int", description: SMS recipients the screen showed; 0 if SMS is not used } # a missing value must not mean 0
+        email: { type: integer, x-go-type: "*int", description: E-mail recipients the screen showed; 0 if e-mail is not used }
         scheduled_at: { type: string, format: date-time, nullable: true, description: A time in the future with its UTC offset; send right away when missing }
     CancelRequest:
       type: object
       required: [version]
       properties:
         version: { type: integer }
+    Reach:
+      type: object
+      required: [sms, email]
+      properties:
+        sms: { type: integer }
+        email: { type: integer }
     ConsentRequest:
       type: object
       required: [channel, granted]
@@ -376,3 +384,4 @@ components:
       properties:
         error: { type: string, description: In the language of the interface }
         issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+        reach: { description: "The recipients now, when an approval is refused because they changed", allOf: [{ $ref: "#/components/schemas/Reach" }] }

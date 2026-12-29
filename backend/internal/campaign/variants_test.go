@@ -60,7 +60,7 @@ func TestVariantsAreSplitOncePerPerson(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Go(func() {
-			if err := s.Schedule(ctx, id, 1, at); err != nil {
+			if err := s.Schedule(ctx, id, 1, seen(s, id), at); err != nil {
 				t.Error(err)
 			}
 		})
@@ -100,7 +100,7 @@ func TestVariantsAreSplitOncePerPerson(t *testing.T) {
 
 	// Another campaign divides the same people differently.
 	s, other := tested(t, pool, "", "sms")
-	if err := s.Approve(ctx, other, 1); err != nil {
+	if err := s.Approve(ctx, other, 1, seen(s, other)); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM messages x JOIN messages y USING (user_id, channel) WHERE x.campaign_id = $1 AND y.campaign_id = $2 AND x.variant <> y.variant`, id, other); n == 0 {
@@ -113,7 +113,7 @@ func TestBothVariantsMustBeValid(t *testing.T) {
 	people(t, pool, 100)
 	s, id := tested(t, pool, strings.Repeat("x", 160), "sms")
 	var invalid InvalidError
-	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) || invalid.Issues[0].Variant != "b" {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.As(err, &invalid) || invalid.Issues[0].Variant != "b" {
 		t.Errorf("variant B is too long: %v", err)
 	}
 	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, []content.Text{text("en", "x"), text("tr", "x")}); !errors.Is(err, ErrTexts) {

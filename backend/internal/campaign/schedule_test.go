@@ -21,7 +21,7 @@ const everyoneRule = `{"type":"everyone"}`
 func scheduled(t *testing.T, pool *pgxpool.Pool, conds string, d content.Draft, channels ...string) (Store, uuid.UUID) {
 	t.Helper()
 	s, id := draft(t, pool, conds, d, channels...)
-	if err := s.Schedule(ctx, id, 1, time.Now().Add(24*time.Hour)); err != nil {
+	if err := s.Schedule(ctx, id, 1, seen(s, id), time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return s, id
@@ -55,20 +55,20 @@ func TestScheduleQueuesNothingYet(t *testing.T) {
 		"too far":  {time.Now().AddDate(1, 0, 2), ErrFar},
 		"year one": {time.Time{}, ErrPast},
 	} {
-		if err := s.Schedule(ctx, id, 1, c.at); !errors.Is(err, c.want) {
+		if err := s.Schedule(ctx, id, 1, seen(s, id), c.at); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	at := time.Now().Add(time.Hour).In(time.FixedZone("", 3*3600))
 	for range 2 { // a double click
-		if err := s.Schedule(ctx, id, 1, at); err != nil {
+		if err := s.Schedule(ctx, id, 1, seen(s, id), at); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Schedule(ctx, id, 1, at.Add(time.Hour)); !errors.Is(err, ErrState) {
+	if err := s.Schedule(ctx, id, 1, seen(s, id), at.Add(time.Hour)); !errors.Is(err, ErrState) {
 		t.Errorf("another time is not the same approval: %v", err)
 	}
-	if err := s.Approve(ctx, id, 1); !errors.Is(err, ErrState) {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.Is(err, ErrState) {
 		t.Errorf("sending now is not the same approval: %v", err)
 	}
 	if _, err := s.Edit(ctx, id, 1, []string{"sms"}, english(valid)); !errors.Is(err, ErrState) {
@@ -184,10 +184,10 @@ func TestCancel(t *testing.T) {
 	if c.Status != Draft || c.Version != 2 || c.ScheduledAt != nil || c.ApprovedAt != nil {
 		t.Fatalf("%+v", c)
 	}
-	if err := s.Schedule(ctx, id, 1, time.Now().Add(time.Hour)); !errors.Is(err, ErrVersion) {
+	if err := s.Schedule(ctx, id, 1, seen(s, id), time.Now().Add(time.Hour)); !errors.Is(err, ErrVersion) {
 		t.Errorf("a late repeat of the first approval must not schedule it again: %v", err)
 	}
-	if err := s.Approve(ctx, id, 2); err != nil {
+	if err := s.Approve(ctx, id, 2, seen(s, id)); err != nil {
 		t.Errorf("the draft can be approved again: %v", err)
 	}
 	if err := s.Cancel(ctx, id, 2); !errors.Is(err, ErrStarted) {

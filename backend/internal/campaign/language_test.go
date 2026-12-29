@@ -69,13 +69,13 @@ func TestOnlyNeededVersionsBlockApproval(t *testing.T) {
 	long := strings.Repeat("a", 161)
 
 	s, id := inBoth(t, pool, "Selam {{first_name}}", long, "sms")
-	if err := s.Approve(ctx, id, 1); err != nil {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); err != nil {
 		t.Errorf("nobody gets the English text, so it must not block: %v", err)
 	}
 	user(t, pool, "Bob", "en", true, false)
 	s, id = inBoth(t, pool, "Selam {{first_name}}", long, "sms")
 	var invalid InvalidError
-	if err := s.Approve(ctx, id, 1); !errors.As(err, &invalid) || invalid.Issues[0].Language != "en" {
+	if err := s.Approve(ctx, id, 1, seen(s, id)); !errors.As(err, &invalid) || invalid.Issues[0].Language != "en" {
 		t.Errorf("Bob would get a broken text: %v", err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM messages WHERE campaign_id = $1`, id); n != 0 {
@@ -85,7 +85,7 @@ func TestOnlyNeededVersionsBlockApproval(t *testing.T) {
 	user(t, pool, "", "tr", true, false)
 	for n, ok := range map[int]bool{142: true, 143: false} {
 		s, id = inBoth(t, pool, "{{first_name}}"+strings.Repeat("a", n), "{{first_name}}"+strings.Repeat("a", n), "sms")
-		if err := s.Approve(ctx, id, 1); (err == nil) != ok {
+		if err := s.Approve(ctx, id, 1, seen(s, id)); (err == nil) != ok {
 			t.Errorf("%d: %v", n, err)
 		}
 	}

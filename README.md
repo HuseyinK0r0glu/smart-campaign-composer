@@ -98,7 +98,7 @@ browser ── web (nginx, React) ── api ──┬── Claude or mock LLM
 
 1. **Brief → audience.** The model produces a rule (JSON). The backend validates it, turns it into parameterized SQL and counts people according to their consent.
 2. **Audience → copy.** The texts, one or one per language and variant, are streamed and checked against the limits and the brief. If there is a problem, the model gets one chance to fix it.
-3. **Approval.** The marketer edits, then approves the version on screen, to be sent now or at a later time. Recipients and personalized texts are queued in a single transaction: at approval, or by a worker when the time comes. Until then a scheduled campaign can be cancelled, which makes it a draft again.
+3. **Approval.** The marketer edits, then approves the version and the audience on screen, to be sent now or at a later time; if the audience has moved by more than a few people, the screen shows the new numbers and asks again. Recipients and personalized texts are queued in a single transaction: at approval, or by a worker when the time comes. Until then a scheduled campaign can be cancelled, which makes it a draft again.
 4. **Delivery.** Workers send under a shared rate limit and handle errors, 429s and dropped connections.
 5. **Tracking.** Status streams to the screen over SSE. Withdrawing consent in the recipient table lets you try that behaviour.
 

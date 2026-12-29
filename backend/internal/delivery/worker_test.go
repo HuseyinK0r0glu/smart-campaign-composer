@@ -28,11 +28,21 @@ import (
 
 var bg = context.Background()
 
+// seen is what the screen would show for the campaign right now.
+func seen(t *testing.T, s campaign.Store, id uuid.UUID) campaign.Reach {
+	t.Helper()
+	r, err := s.Reach(bg, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
 // approved queues one campaign for n consenting users.
 func approved(t *testing.T, pool *pgxpool.Pool, n int, channels ...string) (campaign.Store, uuid.UUID) {
 	t.Helper()
 	s, id := drafted(t, pool, n, channels...)
-	if err := s.Approve(bg, id, 1); err != nil {
+	if err := s.Approve(bg, id, 1, seen(t, s, id)); err != nil {
 		t.Fatal(err)
 	}
 	return s, id
@@ -607,7 +617,7 @@ func TestScheduledCampaignIsSentOnceByManyWorkers(t *testing.T) {
 	url := serve(t, provider.Handler())
 	s, id := drafted(t, pool, 30, "sms", "email")
 	at := time.Now().Add(1500 * time.Millisecond)
-	if err := s.Schedule(bg, id, 1, at); err != nil {
+	if err := s.Schedule(bg, id, 1, seen(t, s, id), at); err != nil {
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithTimeout(bg, 20*time.Second)

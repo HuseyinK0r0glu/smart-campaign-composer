@@ -106,7 +106,11 @@ func add(ctx context.Context, pool *pgxpool.Pool, s sample) error {
 	if err := store.SaveDraft(ctx, id, a, texts); err != nil || !s.approve {
 		return err
 	}
-	return store.Approve(ctx, id, 1)
+	shown, err := store.Reach(ctx, id)
+	if err != nil {
+		return err
+	}
+	return store.Approve(ctx, id, 1, shown)
 }
 
 func summary(ctx context.Context, pool *pgxpool.Pool) error {

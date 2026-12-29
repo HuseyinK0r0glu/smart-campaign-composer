@@ -240,9 +240,15 @@ type Analysis struct {
 
 // ApproveRequest defines model for ApproveRequest.
 type ApproveRequest struct {
+	// Email E-mail recipients the screen showed; 0 if e-mail is not used
+	Email *int `json:"email"`
+
 	// ScheduledAt A time in the future with its UTC offset; send right away when missing
 	ScheduledAt *time.Time `json:"scheduled_at"`
-	Version     int        `json:"version"`
+
+	// Sms SMS recipients the screen showed; 0 if SMS is not used
+	Sms     *int `json:"sms"`
+	Version int  `json:"version"`
 }
 
 // Audience Who the rule reaches right now.
@@ -430,6 +436,9 @@ type Error struct {
 	// Error In the language of the interface
 	Error  string   `json:"error"`
 	Issues *[]Issue `json:"issues,omitempty"`
+
+	// Reach The recipients now, when an approval is refused because they changed
+	Reach *Reach `json:"reach,omitempty"`
 }
 
 // Issue defines model for Issue.
@@ -497,6 +506,12 @@ type RatePoint struct {
 	At    time.Time `json:"at"`
 	Email int       `json:"email"`
 	Sms   int       `json:"sms"`
+}
+
+// Reach defines model for Reach.
+type Reach struct {
+	Email int `json:"email"`
+	Sms   int `json:"sms"`
 }
 
 // RuleText The audience rule in words; an OR of groups of AND conditions.

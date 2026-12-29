@@ -371,6 +371,10 @@ export interface components {
         };
         ApproveRequest: {
             version: number;
+            /** @description SMS recipients the screen showed; 0 if SMS is not used */
+            sms: number;
+            /** @description E-mail recipients the screen showed; 0 if e-mail is not used */
+            email: number;
             /**
              * Format: date-time
              * @description A time in the future with its UTC offset; send right away when missing
@@ -379,6 +383,10 @@ export interface components {
         };
         CancelRequest: {
             version: number;
+        };
+        Reach: {
+            sms: number;
+            email: number;
         };
         ConsentRequest: {
             channel: components["schemas"]["Channel"];
@@ -410,6 +418,8 @@ export interface components {
             /** @description In the language of the interface */
             error: string;
             issues?: components["schemas"]["Issue"][];
+            /** @description The recipients now, when an approval is refused because they changed */
+            reach?: components["schemas"]["Reach"];
         };
     };
     responses: {

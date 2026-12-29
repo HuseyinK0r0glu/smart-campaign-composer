@@ -80,6 +80,9 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
   const at = new Date(time)
   const future = at.getTime() > Date.now() // false for an incomplete date too
 
+  // An error of the last attempt would hide the confirmation; a stale page stays one.
+  const clearError = () => { if (!error?.stale) setError(undefined) }
+
   function planLater() {
     const hour = new Date()
     hour.setHours(hour.getHours() + 2, 0, 0, 0)
@@ -92,11 +95,13 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
     setSending(true)
     if (await save()) {
       try {
-        onChange(await api.approve(campaign.id, latest.current.version, confirming === 'later' ? at : undefined))
+        onChange(await api.approve(campaign.id, latest.current.version, reach, confirming === 'later' ? at : undefined))
         return
       } catch (e) {
         const err = e as ApiError
-        setError({ text: err.message, stale: err.status === 409 })
+        // A changed audience is not a stale page: show the new numbers and let the marketer decide again.
+        if (err.reach) await api.get(campaign.id).then(onChange, () => undefined)
+        setError({ text: err.message, stale: err.status === 409 && !err.reach })
       }
     }
     setSending(false)
@@ -200,8 +205,8 @@ export function Review({ campaign, onChange }: { campaign: Campaign; onChange: (
           </div>
         ) : (
           <div className="actions">
-            <button className="secondary" onClick={planLater} disabled={blocked || total === 0}>{t.schedule}</button>
-            <button className="primary" onClick={() => setConfirming('now')} disabled={blocked || total === 0}>{t.approve}</button>
+            <button className="secondary" onClick={() => { clearError(); planLater() }} disabled={blocked || total === 0}>{t.schedule}</button>
+            <button className="primary" onClick={() => { clearError(); setConfirming('now') }} disabled={blocked || total === 0}>{t.approve}</button>
           </div>
         )}
       </div>

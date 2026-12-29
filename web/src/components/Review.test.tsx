@@ -33,7 +33,7 @@ test('nothing is sent without a second, explicit confirmation', async () => {
   expect(api.approve).not.toHaveBeenCalled()
   screen.getByText(/cannot be undone/)
   await userEvent.click(button('Send 14 messages'))
-  expect(api.approve).toHaveBeenCalledExactlyOnceWith('c1', 1, undefined)
+  expect(api.approve).toHaveBeenCalledExactlyOnceWith('c1', 1, { sms: 6, email: 8 }, undefined)
   await screen.findByText('sending now')
 })
 
@@ -45,7 +45,7 @@ test('an edit made right before approval is saved first, and that version is app
   await userEvent.click(button('Send 14 messages'))
   await screen.findByText('sending now')
   expect(vi.mocked(api.edit).mock.lastCall?.[3][0]!.content.sms_body).toBe('Hi {{first_name}}!')
-  expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length, undefined)
+  expect(api.approve).toHaveBeenCalledWith('c1', 1 + vi.mocked(api.edit).mock.calls.length, { sms: 6, email: 8 }, undefined)
 })
 
 test('turning a channel off changes the total', async () => {
@@ -70,6 +70,21 @@ test('a conflict is explained and nothing is approved', async () => {
   button('Refresh the page')
   await userEvent.click(button('Approve and send')).catch(() => undefined)
   expect(api.approve).not.toHaveBeenCalled()
+})
+
+test('a changed audience is shown and has to be confirmed again', async () => {
+  const audience = { ...campaign.audience!, sms: 60 }
+  vi.mocked(api.approve).mockRejectedValueOnce(new ApiError('The audience changed', 409, undefined, { sms: 60, email: 8 }))
+  vi.spyOn(api, 'get').mockResolvedValue({ ...campaign, audience })
+  render(<Harness />)
+  await userEvent.click(button('Approve and send'))
+  await userEvent.click(button('Send 14 messages'))
+  await screen.findByText('The audience changed')
+  expect(screen.queryByRole('button', { name: 'Refresh the page' })).toBeNull()
+  await userEvent.click(button('Approve and send'))
+  await userEvent.click(button('Send 68 messages'))
+  await screen.findByText('sending now')
+  expect(api.approve).toHaveBeenLastCalledWith('c1', 1, { sms: 60, email: 8 }, undefined)
 })
 
 const both: Campaign = {
@@ -112,7 +127,7 @@ test('a later time is chosen in the local zone; a past one is refused', async ()
   const year = new Date().getFullYear() + 1
   fireEvent.change(input, { target: { value: `${year}-03-05T10:30` } })
   await userEvent.click(button('Schedule 14 messages'))
-  expect(vi.mocked(api.approve).mock.lastCall?.[2]).toEqual(new Date(year, 2, 5, 10, 30))
+  expect(vi.mocked(api.approve).mock.lastCall?.[3]).toEqual(new Date(year, 2, 5, 10, 30))
 })
 
 test('a campaign that could not start says why', () => {

@@ -142,12 +142,12 @@ func TestWholeFlow(t *testing.T) {
 	if code := c.do("PATCH", path, map[string]any{"version": d.Version, "channels": d.Channels, "texts": d.Texts}, &edited); code != 200 {
 		t.Fatal(code)
 	}
-	if code := c.do("POST", path+"/approve", map[string]int{"version": d.Version}, nil); code != 409 {
+	if code := c.do("POST", path+"/approve", map[string]int{"version": d.Version, "sms": d.Audience.Sms, "email": d.Audience.Email}, nil); code != 409 {
 		t.Fatalf("approving the version before the edit: %d", code)
 	}
 	for range 2 { // a double click
 		var approved contract.Campaign
-		if code := c.do("POST", path+"/approve", map[string]int{"version": edited.Version}, &approved); code != 200 {
+		if code := c.do("POST", path+"/approve", map[string]int{"version": edited.Version, "sms": d.Audience.Sms, "email": d.Audience.Email}, &approved); code != 200 {
 			t.Fatal(code)
 		}
 	}
@@ -228,7 +228,7 @@ func TestTimeLimitStillStoresTheOutcome(t *testing.T) {
 	if d.Status != campaign.Draft || len(d.Texts) != 1 || d.Texts[0].Content.SmsBody != "A gift: evil.com" || len(d.Issues) != 1 || !d.Issues[0].Blocking {
 		t.Fatalf("the first draft must be stored with its issue: %+v", d)
 	}
-	if code := c.do("POST", "/api/campaigns/"+d.Id.String()+"/approve", map[string]int{"version": d.Version}, nil); code != 422 {
+	if code := c.do("POST", "/api/campaigns/"+d.Id.String()+"/approve", map[string]int{"version": d.Version, "sms": d.Audience.Sms, "email": 0}, nil); code != 422 {
 		t.Errorf("a blocking issue must stop approval: %d", code)
 	}
 
@@ -278,6 +278,7 @@ func TestBadRequests(t *testing.T) {
 		"consent channel":  {"PUT", user, m{"channel": "fax", "granted": true}, 422},
 		"consent no value": {"PUT", user, m{"channel": "sms"}, 422},
 		"unknown user":     {"PUT", "/api/users/999999/consent", m{"channel": "sms", "granted": true}, 404},
+		"no seen audience": {"POST", camp + "/approve", m{"version": 1}, 422},
 		"ready":            {"GET", "/readyz", nil, 200},
 	} {
 		var body m
@@ -285,7 +286,7 @@ func TestBadRequests(t *testing.T) {
 			t.Errorf("%s: got %d %v, want %d", name, code, body, r.want)
 		}
 	}
-	resp, err := http.Post(c.url+camp+"/approve", "text/plain", strings.NewReader(`{"version":1}`))
+	resp, err := http.Post(c.url+camp+"/approve", "text/plain", strings.NewReader(`{"version":1,"sms":1,"email":1}`))
 	if err != nil || resp.StatusCode != 415 {
 		t.Errorf("a cross-site form post must be refused: %v %v", resp.StatusCode, err)
 	}
@@ -300,14 +301,14 @@ func TestScheduleOverHTTP(t *testing.T) {
 	path := "/api/campaigns/" + d.Id.String()
 	type m = map[string]any
 	var body m
-	if code := c.do("POST", path+"/approve", m{"version": 1, "scheduled_at": "2020-01-01T10:00:00Z"}, &body); code != 422 || body["error"] != "Choose a sending time in the future." {
+	if code := c.do("POST", path+"/approve", m{"version": 1, "sms": 1, "email": 1, "scheduled_at": "2020-01-01T10:00:00Z"}, &body); code != 422 || body["error"] != "Choose a sending time in the future." {
 		t.Fatal(code, body)
 	}
-	if code := c.do("POST", path+"/approve", m{"version": 1, "scheduled_at": "tomorrow"}, nil); code != 400 {
+	if code := c.do("POST", path+"/approve", m{"version": 1, "sms": 1, "email": 1, "scheduled_at": "tomorrow"}, nil); code != 400 {
 		t.Fatal(code)
 	}
 	at := time.Now().Add(48 * time.Hour).Truncate(time.Second)
-	if code := c.do("POST", path+"/approve", m{"version": 1, "scheduled_at": at.In(time.FixedZone("", 3*3600)).Format(time.RFC3339)}, &d); code != 200 {
+	if code := c.do("POST", path+"/approve", m{"version": 1, "sms": 1, "email": 1, "scheduled_at": at.In(time.FixedZone("", 3*3600)).Format(time.RFC3339)}, &d); code != 200 {
 		t.Fatal(code)
 	}
 	if d.Status != campaign.Scheduled || !d.ScheduledAt.Equal(at) || d.Audience == nil || d.Audience.Sms != 1 {
@@ -319,7 +320,7 @@ func TestScheduleOverHTTP(t *testing.T) {
 	if code := c.do("POST", path+"/cancel", m{"version": 1}, &d); code != 200 || d.Status != campaign.Draft || d.Version != 2 || d.ScheduledAt != nil {
 		t.Fatalf("%d %+v", code, d)
 	}
-	if code := c.do("POST", path+"/approve", m{"version": 2}, nil); code != 200 {
+	if code := c.do("POST", path+"/approve", m{"version": 2, "sms": 1, "email": 1}, nil); code != 200 {
 		t.Fatal(code)
 	}
 	c.lang = "tr"
@@ -361,7 +362,7 @@ func TestLanguages(t *testing.T) {
 		t.Fatalf("%+v", edited.Issues)
 	}
 	c.do("PATCH", path, map[string]any{"version": 2, "channels": []string{"sms"}, "texts": sms("tr", "{{first_name}} {{city}}")}, nil)
-	if code := c.do("POST", path+"/approve", map[string]int{"version": 3}, nil); code != 200 {
+	if code := c.do("POST", path+"/approve", map[string]int{"version": 3, "sms": d.Audience.Sms, "email": 0}, nil); code != 200 {
 		t.Fatal(code)
 	}
 	var text string
@@ -405,7 +406,7 @@ func TestEachRecipientsLanguage(t *testing.T) {
 	if code := c.do("PATCH", path, map[string]any{"version": 1, "channels": []string{"sms"}, "texts": d.Texts}, nil); code != 200 {
 		t.Fatal(code)
 	}
-	if code := c.do("POST", path+"/approve", map[string]int{"version": 2}, nil); code != 200 {
+	if code := c.do("POST", path+"/approve", map[string]int{"version": 2, "sms": d.Audience.Sms, "email": 0}, nil); code != 200 {
 		t.Fatal(code)
 	}
 	rows, _ := pool.Query(context.Background(), "SELECT language || ': ' || body FROM messages ORDER BY user_id")

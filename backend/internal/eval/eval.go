@@ -15,8 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"campaign-composer/internal/campaign"
 	"campaign-composer/internal/composer"
 	"campaign-composer/internal/content"
+	"campaign-composer/internal/contract"
 	"campaign-composer/internal/i18n"
 	"campaign-composer/internal/segment"
 
@@ -28,14 +30,15 @@ import (
 var casesJSON []byte
 
 type Case struct {
-	ID          string         `json:"id"`
-	Brief       string         `json:"brief"`
-	Decision    string         `json:"decision"` // default "ok"
-	Rule        []segmentGroup `json:"rule"`
-	Channels    []string       `json:"channels"`
-	Language    string         `json:"language"`     // of the copy; default "en"
-	MustContain string         `json:"must_contain"` // must appear in every used channel
-	BeyondMock  bool           `json:"beyond_mock"`  // the mock LLM is not expected to manage this one
+	ID           string         `json:"id"`
+	Brief        string         `json:"brief"`
+	Decision     string         `json:"decision"` // default "ok"
+	Rule         []segmentGroup `json:"rule"`
+	Channels     []string       `json:"channels"`
+	Language     string         `json:"language"`      // of the copy; default "en"
+	MustContain  string         `json:"must_contain"`  // must appear in every used channel
+	EachLanguage bool           `json:"each_language"` // write to each recipient in their own language
+	BeyondMock   bool           `json:"beyond_mock"`   // the mock LLM is not expected to manage this one
 }
 
 type segmentGroup []segment.Condition
@@ -117,19 +120,33 @@ func Run(ctx context.Context, c composer.Composer, pool *pgxpool.Pool, tc Case) 
 	}
 
 	// The longest name personalization can produce here.
-	longest := content.Vars{FirstName: i18n.NameFallback(a.Language), LastName: "Erdoğan", City: "Afyonkarahisar"}
-	d, issues, err := c.Write(ctx, tc.Brief, a, longest, composer.Sink{Delta: func(string, string) {}, Reset: func() {}})
+	plan := campaign.Plan{Mode: contract.LanguageModeSingle, Language: a.Language}
+	if tc.EachLanguage {
+		plan.Mode = contract.LanguageModeRecipient
+	}
+	var targets []content.Target
+	for _, k := range plan.Keys() {
+		targets = append(targets, content.Target{Key: k, Channels: a.Channels,
+			Longest: content.Vars{FirstName: i18n.NameFallback(k.Language), LastName: "Erdoğan", City: "Afyonkarahisar"}})
+	}
+	written, issues, err := c.Write(ctx, tc.Brief, a, targets, composer.Sink{Delta: func(content.Key, string, string) {}, Reset: func() {}})
 	if err != nil {
 		problem("content: %v", err)
 		return r
 	}
 	for _, i := range issues {
-		problem("content: %v", i.Message)
+		problem("content (%s): %v", i.Language, i.Message)
 	}
-	texts := map[string]string{content.SMS: d.SMSBody, content.Email: d.EmailSubject + "\n" + d.EmailBody}
-	for _, ch := range a.Channels {
-		if !strings.Contains(texts[ch], tc.MustContain) {
-			problem("the %s text lacks %q", ch, tc.MustContain)
+	for _, d := range written {
+		texts := map[string]string{content.SMS: d.SMSBody, content.Email: d.EmailSubject + "\n" + d.EmailBody}
+		for _, ch := range a.Channels {
+			if !strings.Contains(texts[ch], tc.MustContain) {
+				problem("the %s text (%s) lacks %q", ch, d.Language, tc.MustContain)
+			}
+			// Any real Turkish sentence has one of these letters; English has none.
+			if turkish := strings.ContainsAny(texts[ch], "ğşıİçöüĞŞÇÖÜ"); tc.EachLanguage && turkish != (d.Language == i18n.TR) {
+				problem("the %s text (%s) is in the wrong language", ch, d.Language)
+			}
 		}
 	}
 	return r

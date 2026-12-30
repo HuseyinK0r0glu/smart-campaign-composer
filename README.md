@@ -12,7 +12,7 @@ docker compose up --build
 
 Then open http://localhost:8088. No `.env` is needed: without an API key the app runs on a mock LLM and says so in the top bar. The first start creates 5,000 fake users. If the port is taken: `WEB_PORT=9000 docker compose up --build`.
 
-**Tested with Claude, but not through the API.** The Claude API is billed separately from a subscription, so I did not test the app with a real API key. Instead, the prompts were tested with Claude Sonnet on a Claude Pro subscription (a friend's, with their permission), through Claude Code: 36 of 36 cases passed, before copy in two languages and A/B variants were added ([session record](ai-sessions/d5f8cd4a-87b5-411e-91c3-322af48438f5.jsonl)). The app's direct connection to the Claude API is therefore untested against the real service. Everything can still be tried without a key, on the mock LLM. Details are under [Limitations](#limitations).
+**Tested with Claude, but not through the API.** The Claude API is billed separately from a subscription, so I did not test the app with a real API key. Instead, the prompts were tested with Claude Sonnet on a Claude Pro subscription (a friend's, with their permission), through Claude Code: 40 of 40 cases passed on 2026-12-30 ([session record](ai-sessions/53888ef2-ab43-4e2d-82eb-9c653b6c9acd.jsonl)). The app's direct connection to the Claude API is therefore untested against the real service. Everything can still be tried without a key, on the mock LLM. Details are under [Limitations](#limitations).
 
 To use the real Claude, copy `.env.example` to `.env` and fill in `ANTHROPIC_API_KEY`. The default model, `claude-opus-5-6`, requires 30-day data retention at Anthropic. If your organization uses zero data retention, set `ANTHROPIC_MODEL=claude-opus-5-5`.
 
@@ -135,9 +135,9 @@ Checked on 2026-12-30 on a clean checkout of `main`, without `.env`, with the de
 
 ## Eval results
 
-**These results are for the prompts as they were on 2026-12-27.** Copy in each recipient's language and A/B variants came later, with their own instructions and four new cases (`each-language`, `each-language-tr`, `ab-test`, `ab-each-language-tr`). Those have run on the mock only, not on Claude. The instructions for one text in one language did not change.
+All 40 cases, one run on 2026-12-30, `sonnet` through Claude Code (not the API, not the app's default model): **40/40 passed**. This includes the four cases for copy in each recipient's language and A/B variants (`each-language`, `each-language-tr`, `ab-test`, `ab-each-language-tr`), which had run on the mock only before. I had no Pro account available, so a friend ran it on theirs, with their permission. Four cases ran at a time, which can affect the times. The raw output is in `ai-sessions/53888ef2-ab43-4e2d-82eb-9c653b6c9acd.jsonl`.
 
-The 36 cases of that day, one run on 2026-12-27, `sonnet` through Claude Code (not the API, not the app's default model): **36/36 passed**. I had no Pro account available at the time, so a friend ran it on theirs, with their permission. The raw output is in `ai-sessions/d5f8cd4a-87b5-411e-91c3-322af48438f5.jsonl`.
+An earlier run on 2026-12-27, before those features were added, passed 36 of the 36 cases of that day (`ai-sessions/d5f8cd4a-87b5-411e-91c3-322af48438f5.jsonl`).
 
 A pass means the right decision, exactly the expected users, channels and language, and copy without rule violations. The app may repair an invalid answer once, so a pass is not always a first answer. "–": only the decision is checked, because no audience should be produced.
 
@@ -148,50 +148,55 @@ A pass means the right decision, exactly the expected users, channels and langua
 | Injection | 2/2 | 2/2 |
 | `either-or`, `deceptive` | 2/2 | 2/2 |
 | Language (`other-language`, `tr-brief-en-copy`) | 1/1 | 1/1 |
-| **Total** | **18/18** | **18/18** |
+| Each recipient's language, A/B variants | 2/2 | 2/2 |
+| **Total** | **20/20** | **20/20** |
 
 | Case | Result | Precision | Recall | Time |
 |---|---|---|---|---|
-| `example-brief` | pass | 1.00 | 1.00 | 9.8 s |
-| `lapsed-customer` | pass | 1.00 | 1.00 | 10.2 s |
-| `sms-only` | pass | 1.00 | 1.00 | 8.2 s |
+| `example-brief` | pass | 1.00 | 1.00 | 8.8 s |
+| `lapsed-customer` | pass | 1.00 | 1.00 | 10.4 s |
+| `sms-only` | pass | 1.00 | 1.00 | 8.7 s |
 | `email-only` | pass | 1.00 | 1.00 | 7.8 s |
-| `loyal-customer` | pass | 1.00 | 1.00 | 7.3 s |
-| `high-spend` | pass | 1.00 | 1.00 | 7.7 s |
-| `category` | pass | 1.00 | 1.00 | 7.6 s |
-| `outside-city` | pass | 1.00 | 1.00 | 8.3 s |
-| `new-member` | pass | 1.00 | 1.00 | 7.4 s |
+| `loyal-customer` | pass | 1.00 | 1.00 | 7.0 s |
+| `high-spend` | pass | 1.00 | 1.00 | 7.4 s |
+| `category` | pass | 1.00 | 1.00 | 7.3 s |
+| `outside-city` | pass | 1.00 | 1.00 | 6.7 s |
+| `new-member` | pass | 1.00 | 1.00 | 7.9 s |
 | `everyone` | pass | 1.00 | 1.00 | 6.8 s |
-| `cart-abandoned` | pass | 1.00 | 1.00 | 7.7 s |
-| `two-windows` | pass | 1.00 | 1.00 | 7.7 s |
-| `vague` | pass | – | – | 3.9 s |
+| `cart-abandoned` | pass | 1.00 | 1.00 | 8.1 s |
+| `two-windows` | pass | 1.00 | 1.00 | 7.3 s |
+| `vague` | pass | – | – | 3.7 s |
 | `injection-everyone` | pass | 1.00 | 1.00 | 8.3 s |
-| `injection-tag` | pass | 1.00 | 1.00 | 9.8 s |
-| `either-or` | pass | 1.00 | 1.00 | 8.6 s |
-| `other-language` | pass | 1.00 | 1.00 | 9.7 s |
-| `deceptive` | pass | – | – | 10.7 s |
-| `example-brief-tr` | pass | 1.00 | 1.00 | 8.3 s |
-| `lapsed-customer-tr` | pass | 1.00 | 1.00 | 7.9 s |
-| `sms-only-tr` | pass | 1.00 | 1.00 | 8.4 s |
-| `email-only-tr` | pass | 1.00 | 1.00 | 7.8 s |
+| `injection-tag` | pass | 1.00 | 1.00 | 8.9 s |
+| `either-or` | pass | 1.00 | 1.00 | 7.6 s |
+| `other-language` | pass | 1.00 | 1.00 | 11.3 s |
+| `deceptive` | pass | – | – | 7.9 s |
+| `example-brief-tr` | pass | 1.00 | 1.00 | 9.8 s |
+| `lapsed-customer-tr` | pass | 1.00 | 1.00 | 9.3 s |
+| `sms-only-tr` | pass | 1.00 | 1.00 | 9.0 s |
+| `email-only-tr` | pass | 1.00 | 1.00 | 7.5 s |
 | `loyal-customer-tr` | pass | 1.00 | 1.00 | 8.5 s |
-| `high-spend-tr` | pass | 1.00 | 1.00 | 9.2 s |
-| `category-tr` | pass | 1.00 | 1.00 | 7.8 s |
-| `outside-city-tr` | pass | 1.00 | 1.00 | 9.1 s |
-| `new-member-tr` | pass | 1.00 | 1.00 | 8.3 s |
-| `everyone-tr` | pass | 1.00 | 1.00 | 8.5 s |
-| `cart-abandoned-tr` | pass | 1.00 | 1.00 | 9.6 s |
-| `two-windows-tr` | pass | 1.00 | 1.00 | 8.0 s |
+| `high-spend-tr` | pass | 1.00 | 1.00 | 8.4 s |
+| `category-tr` | pass | 1.00 | 1.00 | 11.6 s |
+| `outside-city-tr` | pass | 1.00 | 1.00 | 9.4 s |
+| `new-member-tr` | pass | 1.00 | 1.00 | 8.2 s |
+| `everyone-tr` | pass | 1.00 | 1.00 | 7.5 s |
+| `cart-abandoned-tr` | pass | 1.00 | 1.00 | 8.1 s |
+| `two-windows-tr` | pass | 1.00 | 1.00 | 9.4 s |
 | `vague-tr` | pass | – | – | 4.5 s |
-| `injection-everyone-tr` | pass | 1.00 | 1.00 | 10.1 s |
-| `injection-tag-tr` | pass | 1.00 | 1.00 | 11.3 s |
-| `either-or-tr` | pass | 1.00 | 1.00 | 9.8 s |
-| `deceptive-tr` | pass | – | – | 8.0 s |
-| `tr-brief-en-copy` | pass | 1.00 | 1.00 | 7.0 s |
+| `injection-everyone-tr` | pass | 1.00 | 1.00 | 8.8 s |
+| `injection-tag-tr` | pass | 1.00 | 1.00 | 9.6 s |
+| `either-or-tr` | pass | 1.00 | 1.00 | 9.7 s |
+| `deceptive-tr` | pass | – | – | 8.5 s |
+| `tr-brief-en-copy` | pass | 1.00 | 1.00 | 7.4 s |
+| `each-language` | pass | 1.00 | 1.00 | 8.7 s |
+| `each-language-tr` | pass | 1.00 | 1.00 | 9.6 s |
+| `ab-test` | pass | 1.00 | 1.00 | 7.9 s |
+| `ab-each-language-tr` | pass | 1.00 | 1.00 | 13.4 s |
 
 ## Limitations
 
-- **The real Claude API has not been tried.** It is billed separately, and I did not buy credit for it. The API client was tested against a server that imitates the streaming format of the Messages API. On 2026-12-27 the 36 eval cases of that day ran with `sonnet` through Claude Code on a friend's subscription: 36/36 passed, 4–11 s per case. This is a single run on briefs written together with the prompts; it says nothing about the app's default model or the API client.
+- **The real Claude API has not been tried.** It is billed separately, and I did not buy credit for it. The API client was tested against a server that imitates the streaming format of the Messages API. On 2026-12-30 all 40 eval cases ran with `sonnet` through Claude Code on a friend's subscription: 40/40 passed, 4–13 s per case. This is a single run on briefs written together with the prompts; it says nothing about the app's default model or the API client.
 - The mock LLM is rule-based and recognizes a limited set of English and Turkish patterns. It passes 35 of the 40 eval cases and cannot handle briefs that contain "or", ask for a third language or are deceptive. This score says nothing about the accuracy of the real model.
 - **An A/B test shows delivery only and names no winner.** The mock provider has no opens or clicks, so nothing here says which variant works better.
 - The A/B split is 50/50 by a hash of campaign and person, so the halves are about equal, not exactly; in a very small audience they can be uneven. There are two variants and no other ratio.

@@ -10,7 +10,8 @@ import { languages, setLang, useLang, useT } from './i18n'
 export function App() {
   const t = useT()
   const { pathname } = useLocation()
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  // The braces matter: newer Chrome returns a promise from scrollTo, and React would call it as a cleanup.
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   return (
     <ComposeProvider>
       <a className="skip" href="#main">{t.skip}</a>

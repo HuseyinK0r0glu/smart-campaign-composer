@@ -23,6 +23,8 @@ RULES = [
     (r"[A-Za-z0-9._%+-]+@(?!example\.com|anthropic\.com)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|tr|io|ai|dev)\b", "[EMAIL]"),
     # tracking links in emails: the token and the id of the email, also URL-encoded
     (r"(?i)((?:[?&]|%3F|%26|\\u0026)(?:token|eid)(?:=|%3D|\\u003d))(?!\[)[^\s\"'\\&<>)\]%]+", r"\1[TRACKING]"),
+    # the Claude account id, also inside quoted JSON
+    (r'(?i)(accountUuid\\*"\s*:\s*\\*")[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', r"\1[MASKED]"),
     (r"Desktop[-/](?!INSIDER.ONE.CASE)[A-Za-z0-9][A-Za-z0-9_-]*", "Desktop/[OTHER_PROJECT]"),
 ]
 

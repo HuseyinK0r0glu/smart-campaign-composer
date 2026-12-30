@@ -5,7 +5,7 @@
 | `fbefbc44-….jsonl` (and its subagent) | The app, both languages, documents, my requests of 26 and 27 December | Me |
 | `d5f8cd4a-….jsonl` | The eval with Claude on 27 December | A friend, on their account |
 | `53888ef2-….jsonl` | The eval with Claude on 30 December, all 40 cases | The same friend, on their account |
-| `a7baabb3-….jsonl` | The fix of the blank page in newer Chrome, bringing in the eval of 30 December, and masking my account id | Both prompts by Claude Code in `3df8e416` |
+| `a7baabb3-….jsonl` | The fix of the blank page in newer Chrome, bringing in the eval of 30 December, and masking my account id | All three prompts by Claude Code in `3df8e416` |
 | `3df8e416-….jsonl` | Check against the case, review suggestions, the prompts for the three sessions below, and the final check | Me |
 | `cb4ac7e5-….jsonl` | The four bonus items | Opening prompt by Claude Code in `3df8e416`; the later messages are mine |
 | `9b6caa33-….jsonl` | My eight review findings | Findings mine; opening prompt by Claude Code in `3df8e416`; the later message is mine |
@@ -30,7 +30,7 @@
 
 - `53888ef2-….jsonl` is the eval run of 2026-12-30, on the version with both languages, scheduling and A/B variants. The same friend ran it on their own computer and account. It also ran `make test`, tried the app through its API on the mock LLM, and updated the eval results in the main `README.md`. Asked to try the interface too (`arayüzü dene`), it found that every page change ended in a blank page in Chrome 157, because `window.scrollTo` returns a promise there and an effect in `App.tsx` passed it to React as a cleanup function. It fixed that line and made the test imitate the new behaviour. The prompt that started it, as typed: `INSIDER_ONE_CASE bizim ilk hali idi onu biraz değiştirdi arkadaş son hali insider_case folderında. onu da dene testini falan yap eskisi için yaptıklarımızı yap aynı şekilde kaydet` (INSIDER_ONE_CASE was our first version, my friend changed it a bit, the latest is in the insider_case folder; try that too, run its tests, do what we did for the old one and save it the same way).
 - That record was exported by a separate script, before the session's last message. Records that Claude Code writes for itself (hooks, instructions, tool and skill lists) keep only their type, ids and time. The results of four commands that showed personal files, account data or the list of masked words are replaced with `[MASKED: private data]`.
-- `a7baabb3-….jsonl` is the session of 2026-12-30 that fixed the blank page here. The friend's session found this bug and fixed it first in their copy; this session wrote the fix again in the repo. The prompt was drafted by Claude Code in session 3df8e416, and so was the later one, about masking the account id. The last part of that session, which checked the eval results and the fix, is not in its record.
+- `a7baabb3-….jsonl` is the session of 2026-12-30 that fixed the blank page here. The friend's session found this bug and fixed it first in their copy; this session wrote the fix again in the repo. The prompt was drafted by Claude Code in session 3df8e416, and so were the two later ones, about masking the account id and about correcting the note on the final check below. The last part of that session, which checked the eval results and the fix, is not in its record.
 
 ## Where I directed the work
 
@@ -96,4 +96,4 @@ One more fix followed. Claude Code noticed in `d2f9c040` that the limiter test c
 
 ## Final check of 2026-12-30
 
-Done by Claude Code in session `3df8e416` at my request: `make test` and `docker compose up` without `.env` on a clean checkout of `main`, a combined failure test (the results are in the main `README.md`), and a comparison of the documents with the code. Only documents and session records changed after it.
+Done by Claude Code in session `3df8e416` at my request: `make test` and `docker compose up` without `.env` on a clean checkout of `main`, a combined failure test (the results are in the main `README.md`), and a comparison of the documents with the code. After it, the code changed once: the blank page fix described above. `make test` passed again with that fix.

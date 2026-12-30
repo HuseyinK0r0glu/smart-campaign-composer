@@ -6,7 +6,8 @@ import type { Campaign, Message, Progress } from './api'
 import { setLang } from './i18n'
 
 beforeAll(() => {
-  window.scrollTo = () => undefined
+  // Newer Chrome versions return a promise here, not undefined.
+  window.scrollTo = () => Promise.resolve()
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   HTMLCanvasElement.prototype.getContext = () => null
 })
